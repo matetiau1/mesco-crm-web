@@ -163,6 +163,7 @@ svg text{fill:var(--mut);font-size:11px;font-family:inherit}
 .steps button.done{background:var(--green-l);border-color:#A7DCC0;color:var(--green)}
 .steps button.cur{background:var(--brand);border-color:var(--brand);color:#fff}
 .dgrid{display:grid;grid-template-columns:1fr 1.04fr;gap:10px}
+.dgrid3{grid-template-columns:1fr 1fr 1fr}
 @media(max-width:1100px){.dgrid{grid-template-columns:1fr}.steps{grid-template-columns:repeat(4,1fr)}.dr{width:100%}}
 .dk{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .kc{display:flex;gap:12px;align-items:center;padding:14px 16px}.kc .kic{width:36px;height:36px;flex:0 0 36px;border-radius:8px;display:flex;align-items:center;justify-content:center}.kc .kic svg{width:20px;height:20px}
@@ -200,6 +201,22 @@ svg text{fill:var(--mut);font-size:11px;font-family:inherit}
 .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
 .mono.red{color:#DC2626;font-weight:600}
 @media (max-width:720px){.dzgrid{grid-template-columns:1fr}}
+/* Firmy — lista kart */
+.fgrid-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:10px}
+.fcard{border:1px solid var(--bd);border-radius:12px;padding:12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:8px}
+.fcard:hover{border-color:#A5B0F0}
+.fc-top{display:flex;gap:10px;align-items:flex-start}
+.fc-logo{width:40px;height:40px;border-radius:10px;background:var(--brand-l);display:flex;align-items:center;justify-content:center;flex:0 0 40px}
+.fc-logo svg{width:22px;height:22px}
+.fc-name{flex:1;min-width:0}
+.fc-name .t{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fc-name .s{font-size:11.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fc-badges{display:flex;flex-direction:column;gap:3px;align-items:flex-end}
+.fc-div{height:1px;background:var(--bd3)}
+.fc-row{display:flex;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--tx2)}
+.fc-item{display:inline-flex;align-items:center;gap:5px;background:var(--soft2);border-radius:7px;padding:4px 8px}
+.fc-item svg{width:13px;height:13px;stroke:var(--mut)}
+.fc-contacts{display:flex;flex-wrap:wrap;gap:4px;min-height:18px}
 /* TechPool / demo — ocena, kontakt, oś czasu */
 .sbar{display:inline-block;width:54px;height:6px;border-radius:3px;background:#EEF0F4;vertical-align:middle;overflow:hidden}
 .sbar i{display:block;height:100%}

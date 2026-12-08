@@ -121,7 +121,8 @@ const medColor = v => v >= 70 ? ['#16A34A','#E6F6EE','c-ok'] : v >= 40 ? ['#D977
 const DB = { loaded: null };
 const ME = { name: '', mail: '', staff: false };
 const F = {
-  Companies: ['CompaniesGUID','Nazwa','Pe_x0142_nanazwa','Status','Status1','Bran_x017c_a','Creator','TECSh','PreSalesh','WartoscTECS','MarzaTECS','SzkoleniaGratis','SzkolenieGratis','Utworzoneprzez_x002f_OpiekunLookupId','NumerAnsys'],
+  // Ulica/Miasto/Kodpocztowy/Oddzia_x0142_/DataNDA/SupportDay/Uwagi — nazwy wewnętrzne odgadnięte wg wzorca innych pól (bez spacji, polskie znaki jak _x0142_); zweryfikuj przy pierwszym teście lokalnym z prawdziwym SharePoint (patrz F w architekturze).
+  Companies: ['CompaniesGUID','Nazwa','Pe_x0142_nanazwa','Status','Status1','Bran_x017c_a','Creator','TECSh','PreSalesh','SupportDay','WartoscTECS','MarzaTECS','SzkoleniaGratis','SzkolenieGratis','Utworzoneprzez_x002f_OpiekunLookupId','NumerAnsys','VAT','Ulica','Miasto','Kodpocztowy','Oddzia_x0142_','DataNDA','Uwagi'],
   Notes: ['Firma','Osoba','TypeLookupId','Rodzaj1','Totatka','Data','Follow_up','FollowUpStatus','Creator','Telefon','LiczbaPolaczen','Opps_ID','IdentyfikatorCompanies','IdentyfikatorContact','Etap','EtapProspecting','DodajFollowUp','Created'],
   Opps: ['Nazwaszansysprzeda_x017c_y','Firma','Status1','Etap1','Etap','Warto_x015b__x0107_wEUR','Spodziewanezamkni_x0119_cie','ClosedDate','Dataotwarcia','Rodzajbiznesu','TypBiznesu','IdentyfikatorCompanies','OPPSGUID','Creator','OpiekunOppsaLookupId',
     'meddicM','meddicE','meddicDc','meddicDp','meddicI','meddicC','FTDate','TerminDR','DISCH','DISB','DISP','OFP','OFSF','OFDate','QuoteNumber','QuoteNumberLink','TMFU','TMEB','OFDP','TMDC','TMM','DBDE','DBDate','DSM','DEB','RTL','RWH','RCR','WRDL','WROF','WRO','LinkSalesForce','DR_Odrzucony','Konkurencja','BrakDofinansowania','Zamkni_x0119_tyOppsNotes','Notatki'],
@@ -136,7 +137,7 @@ const F = {
   activities: ['Notes_types'],
   MEScoStaff: ['Imi_x0119_iNazwisko','Email'],
   MarketingKontakty: ['Imie','Nazwisko','Email','Telefon','Firma','Zrodlo','GUIDWebinar','GUIDKontaktu','Obecny','KonwertLead','FollowUp'],
-  Contacts: ['Email','ContactGUID','IdentyfikatorCompanies','FirmaID','Imi_x0119_','Nazwisko','Stanowisko'],
+  Contacts: ['Email','ContactGUID','IdentyfikatorCompanies','FirmaID','Imi_x0119_','Nazwisko','Stanowisko','Telefon'],
   Webinary: ['Tytul','GUIDWebinar','DataWebinaru','Status','GrupaDocelowa'],
   Leady: ['Firma','Imi_x0119_inazwisko','Data','ZrodloLookupId','OpiekunLookupId','OstatniaDataFollowUp','FollowUp','JakTrafil','Efekt','Status','Wartosc','Komentarz'],
   Source: ['Title'],
@@ -164,9 +165,12 @@ function build(R, users) {
   // firmy
   DB.comp = R.Companies.map(c => ({
     id: c.id, guid: lc(c.CompaniesGUID), guidRaw: c.CompaniesGUID || '', name: (c.Nazwa || c.Pe_x0142_nanazwa || '').trim() || '(bez nazwy)',
+    pelna: (c.Pe_x0142_nanazwa || '').trim(),
     status: c.Status || '', status1: c.Status1 || '', ac: [].concat(c.Bran_x017c_a || []).includes('Academic'), creator: c.Creator || '',
-    tecsh: num(c.TECSh) || 0, presh: num(c.PreSalesh) || 0, wartTECS: num(c.WartoscTECS) || 0, marza: num(c.MarzaTECS) || 0,
+    tecsh: num(c.TECSh) || 0, presh: num(c.PreSalesh) || 0, suppDay: num(c.SupportDay) || 0, wartTECS: num(c.WartoscTECS) || 0, marza: num(c.MarzaTECS) || 0,
     szkA: num(c.SzkoleniaGratis) || 0, szkB: num(c.SzkolenieGratis) || 0, opiekun: uname(c.Utworzoneprzez_x002f_OpiekunLookupId) || c.Creator || '',
+    numerAnsys: c.NumerAnsys || '', nip: (c.VAT || '').trim(), ulica: (c.Ulica || '').trim(), miasto: (c.Miasto || '').trim(), kod: (c.Kodpocztowy || '').trim(),
+    oddzial: !!c.Oddzia_x0142_, nda: toD(c.DataNDA), uwagi: (c.Uwagi || '').trim(),
   }));
   DB.compBy = {}; DB.comp.forEach(c => { if (c.guid) DB.compBy[c.guid] = c; });
   const cname = (guid, fb) => { const c = DB.compBy[lc(guid)]; return c ? c.name : (fb || '').trim() || '(brak firmy)'; };
@@ -264,7 +268,7 @@ function build(R, users) {
   // listy pomocnicze
   DB.owners = [...new Set(DB.tecs.map(o => o.owner).concat(DB.sales.map(o => o.owner)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
   // marketing: kontakty CRM po e-mailu, webinary, zapisy
-  DB.contacts = R.Contacts.map(c => ({ id: c.id, guid: c.ContactGUID || '', mail: lc(c.Email), compGuid: lc(c.IdentyfikatorCompanies), firma: c.FirmaID || '', name: ((c.Imi_x0119_ || '') + ' ' + (c.Nazwisko || '')).trim(), stan: c.Stanowisko || '' }));
+  DB.contacts = R.Contacts.map(c => ({ id: c.id, guid: c.ContactGUID || '', mail: lc(c.Email), compGuid: lc(c.IdentyfikatorCompanies), firma: c.FirmaID || '', name: ((c.Imi_x0119_ || '') + ' ' + (c.Nazwisko || '')).trim(), stan: c.Stanowisko || '', tel: (c.Telefon || '').trim() }));
   DB.contactByMail = {}; DB.contactByGuid = {}; DB.contacts.forEach(c => { if (c.mail) DB.contactByMail[c.mail] = c; if (c.guid) DB.contactByGuid[lc(c.guid)] = c; });
   DB.webinars = R.Webinary.map(w => ({ id: w.id, guid: lc(w.GUIDWebinar), title: (w.Tytul || '').trim() || '(bez tytułu)', date: toD(w.DataWebinaru), status: w.Status || '', grupa: w.GrupaDocelowa || '' }));
   DB.webBy = {}; DB.webinars.forEach(w => DB.webBy[w.guid] = w);
@@ -290,20 +294,22 @@ function build(R, users) {
 const ST = { mod: 'dashboard', tab: 'todo', sort: {}, g: { owner: '', comp: '', q: '', seg: 'all' },
   todo: { plus7: false, desc: false }, plan: { who: 'me', ciche: 14 }, sp: { who: 'me', seg: 'klient', dni: 365 }, akt: { od: new Date(TODAY.getFullYear(), TODAY.getMonth(), 1), do: TODAY, h: '', r: '', f: '' },
   rs: { tryb: 'szanse', od: null, do: null, desc: true, h: '', f: '', r: '', t: '', s: '', to: '', te: '', tf: '', pf: '', pl: '', onlyTP: false },
-  hg: { pre: false, all: false, st: '', op: '' }, mk: { q: '', crm: '', min: 1, att: '', web: '' }, df: { all: false, op: '', st: '', f: '', lim: 60 }, sstage: '' };
+  hg: { pre: false, all: false, st: '', op: '' }, mk: { q: '', crm: '', min: 1, att: '', web: '' }, df: { all: false, op: '', st: '', f: '', lim: 60 }, sstage: '',
+  lf: { q: '', owner: '', status: '' } };
 try { const s = JSON.parse(localStorage.getItem('mescocrm') || '{}'); if (s.g) Object.assign(ST.g, s.g); } catch (e) {}
 const save = () => { try { localStorage.setItem('mescocrm', JSON.stringify({ g: ST.g })); } catch (e) {} };
 const MODS = {
   dashboard: { name: 'Dashboard', icon: 'DASHBOARD', tabs: [['todo','To-Do','clock'],['plan','Plan na tydzień','KALENDARZ'],['pdemo','Kody demo — moi klienci','DEMO'],['spotk','Bez spotkań 12 mies.','users'],['akt','Aktywności','activity'],['sprz','Raport sprzedaży','OPPSY'],['godz','Godziny TECS / PreSales','bars'],['firmy','Bilans firm','FIRMY']] },
   tecs: { name: 'TECS — odnowienia', icon: 'TECSY', g: true, tabs: [['przeglad','Przegląd','DASHBOARD'],['otwarte','Do zamknięcia','clock'],['zamkniete','Zamknięte','check'],['ceny','Kontrola cen','euro'],['tp','TP','tag'],['bez-oferty','Bez oferty','alert'],['bez-notatek','Bez notatek','note']] },
   oppsy: { name: 'Szanse sprzedaży', icon: 'OPPSY', g: true, tabs: [['s-przeglad','Przegląd','DASHBOARD'],['s-otwarte','W toku','clock'],['s-zamkniete','Wygrane / przegrane','check'],['s-alerty','Alerty','alert']] },
-  firmy: { name: 'Klienci — wykorzystanie TECS', icon: 'FIRMY', g: true, noQ: true, tabs: [['klienci','Aktywne TECS i support','SUPPORTY']] },
+  firmy: { name: 'Firmy', icon: 'FIRMY', g: true, noQ: true, tabs: [['lista','Lista firm','FIRMY'],['klienci','Wykorzystanie TECS','SUPPORTY']] },
   marketing: { name: 'Marketing — webinary i wydarzenia', icon: 'MARKETING', tabs: [['m-osoby','Uczestnicy','users'],['m-firmy','Firmy','FIRMY'],['m-web','Wydarzenia','KALENDARZ']] },
   demo: { name: 'Kody demo', icon: 'DEMO', g: true, noQ: true, tabs: [['demo-akt','Aktywne i kończące się','clock'],['demo-all','Wszystkie demo','list'],['demo-konw','Konwersja','OPPSY']] },
 };
 const NAV = [['HR',null],['FIRMY','firmy'],['KONTAKTY',null],['KALENDARZ',null],['CENNIK',null],['SZKOLENIA',null],['OPPSY','oppsy'],['TECSY','tecs'],['DEMO','demo'],['PROSPECTING',null],['SUPPORTY',null],['ZADANIA',null],['MARKETING','marketing'],['DASHBOARD','dashboard'],['ADMIN',null],['USTAWIENIA',null]];
 function fromHash() { const [m, t, id] = location.hash.slice(1).split('/').map(decodeURIComponent);
   if (m === 'oppsy' && t === 'opp' && id) { ST.mod = m; ST.tab = 'opp'; ST.oppId = +id; return; }
+  if (m === 'firmy' && t === 'karta' && id) { ST.mod = m; ST.tab = 'karta'; ST.firmId = +id; return; }
   if (m === 'oppsy' && t === 's-otwarte') ST.sstage = id || '';
   if (MODS[m]) { ST.mod = m; ST.tab = MODS[m].tabs.some(x => x[0] === t) ? t : MODS[m].tabs[0][0]; } }
 window.addEventListener('hashchange', () => { fromHash(); render(); });
@@ -329,7 +335,8 @@ const daysCell = d => d == null ? '—' : d < 0 ? `<span class="chip c-red">${-d
 const SPU = 'https://' + CFG.siteHost + CFG.sitePath + '/Lists/';
 const tecsLink = o => `<a class="lnk" href="${SPU}Opps_TECS/DispForm.aspx?ID=${o.id}" target="_blank" rel="noopener">#${o.id}</a>`;
 const saleLink = o => `<a class="lnk" href="${SPU}Szanse%20Sprzeday/DispForm.aspx?ID=${o.id}" target="_blank" rel="noopener">#${o.id}</a>`;
-const compLink = (name, guid) => { const c = DB.compBy[lc(guid)]; return c ? `<a class="lnk" href="${SPU}Companies/DispForm.aspx?ID=${c.id}" target="_blank" rel="noopener">${esc(name)}</a>` : esc(name); };
+const compLink = (name, guid) => { const c = DB.compBy[lc(guid)]; return c ? `<a class="lnk" href="#firmy/karta/${c.id}" title="Karta firmy">${esc(name)}</a>` : esc(name); };
+const copyText = (txt, label) => { if (!txt) return; (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast((label || 'Skopiowano') + ': ' + txt, 'ok')).catch(() => toast(label || txt, '')); };
 const stageChip = s => `<span class="chip ${['Zamówione','Wystawiona faktura','Zamknięty wygrany'].includes(s) ? 'c-ok' : ['Rezygnacja z TECS','Zamknięty przegrany'].includes(s) ? 'c-red' : s === 'Demo' ? 'c-vio' : 'c-br'}">${esc(s || '—')}</span>`;
 
 function qChart(list, colors = { won: '#16A34A', open: '#5B6CDB', lost: '#DC2626' }) {
@@ -357,7 +364,7 @@ function renderNav() {
   $('#navItems').innerHTML = NAV.map(([n, m]) => `<a class="nav ${m === ST.mod ? 'on' : ''} ${m ? '' : 'ext'}" ${m ? `href="#${m}"` : (CFG.powerAppsUrl ? `href="${CFG.powerAppsUrl}" target="_blank" rel="noopener"` : '')} title="${m ? n : n + ' — w aplikacji Power Apps'}"><div class="pill"></div>${svg(n, null, 1.9)}<span>${n === 'DEMO' ? 'KODY DEMO' : n}</span></a>`).join('');
 }
 function gFilters(mod) {
-  const M = MODS[mod]; if (!M.g || ST.tab === 'opp') return '';
+  const M = MODS[mod]; if (!M.g || ST.tab === 'opp' || ST.tab === 'lista' || ST.tab === 'karta') return '';
   const comps = [...new Set(DB.tecs.map(o => o.comp).concat(DB.sales.map(o => o.comp)))].sort((a, b) => a.localeCompare(b, 'pl'));
   const cq = fyQ(TODAY);
   return `<div class="filters">
@@ -402,7 +409,7 @@ function tabCounts() {
   if (ST.mod === 'tecs') { const L = gf(DB.tecs).filter(o => !['demo','tp'].includes(o.grp)); c.otwarte = L.filter(o => o.grp === 'open').length; c['bez-oferty'] = L.filter(o => o.grp === 'open' && !o.nOffers).length; c['bez-oferty!'] = 1;
     c['bez-notatek'] = L.filter(o => o.grp === 'open' && !o.nNotes && o.days != null && o.days <= 90).length; c['bez-notatek!'] = 1; c.ceny = L.reduce((a, o) => a + o.priceIssues.filter(p => p.diff != null).length, 0); c['ceny!'] = 1; c.tp = gf(DB.tecs).filter(o => o.grp === 'tp').length; }
   if (ST.mod === 'oppsy') { const S = gf(DB.sales); c['s-otwarte'] = S.filter(o => o.grp === 'open').length; c['s-alerty'] = S.filter(o => o.grp === 'open' && o.flags.some(f => f[1] === 'c-red')).length; c['s-alerty!'] = 1; }
-  if (ST.mod === 'firmy') { c.klienci = clients().filter(x => x.alert).length; c['klienci!'] = 1; }
+  if (ST.mod === 'firmy') { c.lista = DB.comp.filter(x => !/^mesco\b/i.test(x.name)).length; c.klienci = clients().filter(x => x.alert).length; c['klienci!'] = 1; }
   if (ST.mod === 'marketing') { const P = mktPeople(); c['m-osoby'] = P.length; c['m-web'] = DB.webinars.filter(w => DB.mkt.some(m => m.web === w)).length; }
   if (ST.mod === 'demo') { c['demo-akt'] = demos().filter(d => d.active).length; c['demo-all'] = demos().length; }
   return c;
@@ -908,7 +915,7 @@ VIEWS.firmy = () => {
     return `<div class="bil"><div class="h"><div class="av" title="${esc(c.opiekun)}">${initials(c.opiekun)}</div><div style="flex:1;min-width:260px"><div><span style="font-size:14px">${compLink(c.name, c.guid)}</span> ${c.status1 ? `<span class="chip c-mut">${esc(c.status1)}</span>` : ''}</div>
       <div style="font-size:12px;color:#6B7280">TECS: ${c.tecsh} h · PreSales: ${c.presh} h</div><div style="font-size:12px;color:#374151;margin-top:2px">Aktywności: 📞 ${cn('telefon')}  🖥 ${cn('spotkanie online')}  🤝 ${cn('spotkanie f2f')}  🖱 ${cn('demo')}  💰 ${cn('oferta')}</div></div>
       <div style="width:250px"><div style="text-align:right;font-weight:600;font-size:12.5px;color:${bil < 0 ? '#DC2626' : '#16A34A'}">Poziom zużycia TECSu: ${z} %</div><div class="track" style="margin-top:6px"><div style="width:${Math.max(2, Math.min(z, 100))}%;background:${z > 100 ? '#DC2626' : z > 75 ? '#D97706' : '#16A34A'}"></div></div></div>
-      ${ME.staff ? `<button class="btn" data-przelicz="${c.id}">${svg('refresh')} Przelicz</button>` : ''}<button class="btn" data-gocomp="${esc(c.name)}" data-mod="firmy" data-tab="klienci">${svg('FIRMY')} Karta firmy</button></div>
+      ${ME.staff ? `<button class="btn" data-przelicz="${c.id}">${svg('refresh')} Przelicz</button>` : ''}<a class="btn" href="#firmy/karta/${c.id}">${svg('FIRMY')} Karta firmy</a></div>
       <div class="tiles">${tile('Aktywne oppsy', eur(sum(g('Aktywny'), s => s.eur)), g('Aktywny').length + ' szt.', '#5B6CDB')}${tile('Wygrane oppsy', eur(sum(g('Zamknięty wygrany'), s => s.eur)), g('Zamknięty wygrany').length + ' szt.', '#16A34A')}
       ${tile('Przegrane oppsy', eur(sum(g('Zamknięty przegrany'), s => s.eur)), g('Zamknięty przegrany').length + ' szt.', '#DC2626')}${tile('Koszt TECSu', eur(c.wartTECS), `(TECS + PreSales) × ${CFG.stawkaGodzinowa} €`, '#DC2626')}
       ${tile('Szkolenia gratis', eur(c.szkA + c.szkB), 'ostatnie 12 mies.', '#DC2626')}${tile('Marża MESco za TECS', eur(c.marza), '33% aktywnych TECS', '#16A34A')}${tile('Bilans', eur(bil), bil < 0 ? 'strata' : 'zysk', bil < 0 ? '#DC2626' : '#16A34A')}</div></div>`; };
@@ -1234,6 +1241,107 @@ VIEWS['m-web'] = () => { const L = DB.webinars.map(w => { const r = DB.mkt.filte
     <div class="kpis">${kpi('Wydarzenia', L.length, '', 'KALENDARZ', '#D97706', '#FEF3E2')}${kpi('Zapisy', regs, `średnio ${Math.round(regs / Math.max(1, L.length))} na wydarzenie`, 'list')}${kpi('Obecni', att, pct(att, regs) + ' frekwencji', 'check', '#16A34A', '#E6F6EE')}</div>
     ${table('mkw', cols, L, { k: 0, asc: false })}</div>`; };
 AFTER['m-web'] = bindMk;
+
+/* ================= FIRMY — lista i karta firmy (jak w Power Apps) ================= */
+const compStatusCls = s => ({ 'Klient': 'c-ok', 'Prospekt': 'c-amb', 'Prospect': 'c-amb', 'Lead': 'c-blue', 'Nieaktywny': 'c-mut' }[s] || 'c-br');
+const mapsUrl = c => `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent((c.ulica || '') + ', ' + (c.kod || '') + ' ' + (c.miasto || '') + ', Polska')}`;
+const nipFmt = nip => { const n = String(nip || '').toUpperCase().replace(/\s|-/g, '').replace(/^PL/, ''); return n ? (n.length === 10 ? n.replace(/(\d{3})(\d{2})(\d{2})(\d{3})/, '$1-$2-$3-$4') : n) : 'brak'; };
+const addrText = c => (c.ulica || c.miasto) ? `ul. ${c.ulica || '—'}, ${c.kod || ''} ${c.miasto || ''}`.replace(/\s+/g, ' ').trim() : 'brak adresu';
+function companiesList() { const F = ST.lf;
+  return DB.comp.filter(c => !/^mesco\b/i.test(c.name))
+    .filter(c => (!F.owner || c.opiekun === F.owner) && (!F.status || c.status1 === F.status) && (!F.q || lc(c.name + ' ' + c.pelna + ' ' + c.miasto + ' ' + c.nip).includes(lc(F.q))))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+}
+const fCard = c => { const ks = DB.contacts.filter(k => k.compGuid === c.guid);
+  return `<div class="fcard" data-firma="${c.id}">
+    <div class="fc-top"><div class="fc-logo">${svg('FIRMY', '#5B6CDB')}</div>
+      <div class="fc-name"><div class="t" title="${esc(c.name)}">${esc(c.name)}</div><div class="s" title="${esc(c.pelna)}">${esc(c.pelna || '—')}</div></div>
+      <div class="fc-badges">${c.status1 ? `<span class="chip ${compStatusCls(c.status1)}">${esc(c.status1)}</span>` : ''}${c.oddzial ? '<span class="chip c-red">Oddział</span>' : ''}</div></div>
+    <div class="fc-div"></div>
+    <div class="fc-row"><a class="fc-item lnk" href="${mapsUrl(c)}" target="_blank" rel="noopener" title="Nawiguj w Google Maps" onclick="event.stopPropagation()">${svg('target')}${esc(addrText(c))}</a>
+      <span class="fc-item" title="Kopiuj NIP" data-copynip="${esc(c.nip)}">${svg('tag')}NIP ${esc(nipFmt(c.nip))}</span>
+      <span class="fc-item"><span class="av" style="width:22px;height:22px;flex:0 0 22px;font-size:9px">${initials(c.opiekun)}</span>${esc(c.opiekun || 'brak opiekuna')}</span></div>
+    <div class="fc-contacts">${ks.length ? ks.slice(0, 3).map(k => `<span class="chip c-mut" title="${esc([k.mail, k.tel].filter(Boolean).join(' · '))}">${esc(k.name || k.mail || '—')}</span>`).join('') + (ks.length > 3 ? `<span class="chip c-br">+${ks.length - 3}</span>` : '') : '<span style="color:#9CA3AF;font-size:11.5px">Brak kontaktów</span>'}</div></div>`; };
+VIEWS.lista = () => { const F = ST.lf, L = companiesList();
+  const owners = [...new Set(DB.comp.map(c => c.opiekun).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
+  const statuses = [...new Set(DB.comp.map(c => c.status1).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
+  return `<div class="card panel">${ptitle('FIRMY', '#0D9488', '#E0F5F3', 'Firmy', `${L.length} firm na liście`)}
+    <div class="filters" style="border:0;padding:0;margin-bottom:10px">
+      <input type="search" id="lfQ" placeholder="Szukaj: nazwa, miasto lub NIP…" value="${esc(F.q)}" style="width:260px">
+      <select id="lfOwner"><option value="">Opiekun</option>${owners.map(o => `<option ${o === F.owner ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
+      <select id="lfStatus"><option value="">Status</option>${statuses.map(s => `<option ${s === F.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+      <button class="btn gray" id="lfReset">Wyczyść</button>
+      ${ME.staff ? `<a class="btn pri" style="margin-left:auto" href="${SPU}Companies/NewForm.aspx" target="_blank" rel="noopener">+ Dodaj firmę</a>` : ''}</div>
+    <div class="fgrid-cards">${L.length ? L.map(fCard).join('') : '<div class="empty">Brak firm dla wybranych filtrów</div>'}</div></div>`; };
+AFTER.lista = () => { const F = ST.lf;
+  $('#lfQ').onchange = e => { F.q = e.target.value.trim(); render(); };
+  $('#lfOwner').onchange = e => { F.owner = e.target.value; render(); };
+  $('#lfStatus').onchange = e => { F.status = e.target.value; render(); };
+  $('#lfReset').onclick = () => { ST.lf = { q: '', owner: '', status: '' }; render(); };
+  document.querySelectorAll('[data-firma]').forEach(el => el.onclick = e => { if (e.target.closest('a,[data-copynip]')) return; go('firmy', 'karta', el.dataset.firma); });
+  document.querySelectorAll('[data-copynip]').forEach(el => el.onclick = e => { e.stopPropagation(); copyText(el.dataset.copynip, 'Skopiowano NIP'); });
+};
+const curFirma = () => DB.comp.find(c => c.id === ST.firmId);
+VIEWS.karta = () => { const c = curFirma();
+  if (!c) return `<div class="card panel"><div class="empty">Nie znaleziono firmy #${esc(ST.firmId)} — mogła zostać usunięta.<br><br><button class="btn" id="fkBack0">Wróć do listy</button></div></div>`;
+  if (!ST.fk || ST.fk.id !== c.id) ST.fk = { id: c.id, tecsAll: false, salesAll: false };
+  const tecsAll = DB.tecs.filter(o => o.compGuid === c.guid && o.grp !== 'demo').sort((a, b) => (b.end || 0) - (a.end || 0));
+  const tecsOpen = tecsAll.filter(o => o.grp === 'open'), tecsShown = ST.fk.tecsAll ? tecsAll : (tecsOpen.length ? tecsOpen : tecsAll);
+  const salesAll = DB.sales.filter(o => o.compGuid === c.guid).sort((a, b) => (b.close || 0) - (a.close || 0));
+  const salesOpen = salesAll.filter(o => o.grp === 'open'), salesShown = ST.fk.salesAll ? salesAll : (salesOpen.length ? salesOpen : salesAll);
+  const demoL = demos(true).filter(d => d.compGuid === c.guid);
+  const notes = [...new Set([...(DB.cNotes[c.guid] || []), ...(DB.cNotes['n:' + lc(c.name)] || [])])].sort((a, b) => (b.data || 0) - (a.data || 0));
+  const contacts = DB.contacts.filter(k => k.compGuid === c.guid).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'pl'));
+  const sup = DB.sup[c.guid], szk = DB.szk[c.guid];
+  const tCols = [{ h: 'TECS', key: 'id', f: tecsLink }, { h: 'Etap', key: 'stage', f: o => stageChip(o.stage) }, { h: 'Koniec', key: 'end', f: o => dpl(o.end) }, { h: 'Wartość', key: 'value', num: 1, f: o => fmt(o.value) }];
+  const sCols = [{ h: 'Szansa', key: 'name', f: oppLink }, { h: 'Etap', key: 'stage', f: o => `<span class="chip c-br">${esc(o.stage || '—')}</span>` }, { h: 'Zamknięcie', key: 'close', f: o => dpl(o.close) }, { h: 'Wartość', key: 'eur', num: 1, f: o => eur(o.eur) }];
+  const dCols2 = [{ h: 'Demo', key: 'id', f: tecsLink }, { h: 'Produkty', v: d => d.prods.join(', '), f: d => d.prods.length ? d.prods.map(p => `<span class="chip c-mut">${esc(p.replace(/^Ansys /, ''))}</span>`).join('') : '—' }, { h: 'Start', key: 'start', f: d => dpl(d.start) }, { h: 'Koniec', key: 'end', f: d => dpl(d.end) }];
+  return `<div class="det">
+  <div class="card dhead">${backBtn('fkBack')}
+    <div class="dt"><div class="t">${esc(c.pelna || c.name)}</div><div class="s">${c.numerAnsys ? `Opiekun: ${esc(c.opiekun || '—')} · Numer klienta Ansys: ${esc(c.numerAnsys)}` : `Opiekun: ${esc(c.opiekun || '—')}`}</div>
+      <div class="pills"><a class="pill lnk" href="${mapsUrl(c)}" target="_blank" rel="noopener" style="background:#F3F4F6;color:#374151">${esc(addrText(c))}</a>
+        <span class="pill" style="background:#F3F4F6;color:#374151;cursor:pointer" data-copynip="${esc(c.nip)}" title="Kopiuj NIP">NIP ${esc(nipFmt(c.nip))}</span>
+        ${c.status1 ? `<span class="pill" style="background:#F1EAFE;color:#7C3AED">● ${esc(c.status1)}</span>` : ''}</div></div>
+    <div class="dr"><div style="display:flex;gap:10px">
+        <div style="flex:1;text-align:center"><div style="font-size:10px;color:#9CA3AF">TECS</div><div style="font-weight:600">${c.tecsh ? fmt(c.tecsh) + ' h' : '—'}</div></div>
+        <div style="flex:1;text-align:center"><div style="font-size:10px;color:#9CA3AF">Support Day</div><div style="font-weight:600">${c.suppDay ? fmt(c.suppDay) + ' h' : '—'}</div></div>
+        <div style="flex:1;text-align:center"><div style="font-size:10px;color:#9CA3AF">PreSales</div><div style="font-weight:600">${c.presh ? fmt(c.presh) + ' h' : '—'}</div></div></div>
+      <a class="btn" href="${SPU}Companies/EditForm.aspx?ID=${c.id}" target="_blank" rel="noopener">${svg('ext')} Edytuj firmę</a></div></div>
+  <div class="dgrid dgrid3">
+    <div class="card dc">${ptitle('TECSY', '#2F6FD6', '#E8F0FD', 'Opps TECS', tecsAll.length + ' pozycji')}
+      <div class="seg" style="margin-bottom:8px"><button data-tsg="0" class="${!ST.fk.tecsAll ? 'on' : ''}">Bieżące</button><button data-tsg="1" class="${ST.fk.tecsAll ? 'on' : ''}">Archiwalne</button></div>
+      ${table('fkt', tCols, tecsShown, { k: 2, asc: false }, { empty: 'Brak pozycji TECS' })}</div>
+    <div class="card dc">${ptitle('OPPSY', '#16A34A', '#E6F6EE', 'Szanse sprzedaży', salesAll.length + ' pozycji')}
+      <div class="seg" style="margin-bottom:8px"><button data-ssg="0" class="${!ST.fk.salesAll ? 'on' : ''}">Aktywne</button><button data-ssg="1" class="${ST.fk.salesAll ? 'on' : ''}">Zamknięte</button></div>
+      ${table('fks', sCols, salesShown, { k: 2, asc: false }, { empty: 'Brak szans sprzedaży' })}</div>
+    <div class="card dc">${ptitle('DEMO', '#D97706', '#FEF3E2', 'Kody demo', demoL.length + ' pozycji')}
+      ${table('fkd', dCols2, demoL, { k: 2, asc: false }, { empty: 'Brak kodów demo' })}</div></div>
+  <div class="dgrid"><div>
+      <div class="card dc">${ptitle('note', '#7C3AED', '#F1EAFE', 'Uwagi')}<div style="font-size:12.5px;color:${c.uwagi ? '#374151' : '#9CA3AF'};white-space:pre-line">${esc(c.uwagi || 'Brak uwag dla tej firmy.')}</div></div>
+      <div class="card dc">${ptitle('note', '#5B6CDB', '#EEF0FC', `Notatki (${notes.length})`, '', `<button class="btn pri" id="fkNote">+ Dodaj notatkę</button>`)}
+        <div class="dnotes">${notes.length ? notes.slice(0, 20).map(n => `<div class="dn" data-n="${n.id}"><div><div class="h">${dpl(n.data)} · ${esc(n.osoba || '—')} · ${esc(n.rodzaj)}</div><div class="x">${esc(String(n.text).replace(/\n/g, ' '))}</div></div>
+          ${n.fu ? `<span class="chip ${n.fuDone ? 'c-mut' : n.fu < TODAY ? 'c-red' : 'c-amb'}">FollUp ${dpl(n.fu).slice(0, 5)}${n.fuDone ? ' ✓' : ''}</span>` : ''}${svg('chevR', '#9CA3AF')}</div>`).join('') : '<div class="empty" style="padding:20px">Brak notatek</div>'}</div></div>
+      <div class="card dc"><div class="kpis">${kpi('Support 12 mies.', sup ? sup.n365 : 0, sup && sup.last ? 'ostatni: ' + dpl(sup.last) : 'brak zgłoszeń', 'SUPPORTY', '#0D9488', '#E0F5F3')}
+        ${kpi('Szkolenia gratis 12 mies.', szk ? eur(szk.A + szk.B) : eur(0), szk ? szk.n + ' wpisów' : '', 'SZKOLENIA', '#D97706', '#FEF3E2')}</div></div></div>
+    <div class="card dc">${ptitle('users', '#5B6CDB', '#EEF0FC', `Kontakty (${contacts.length})`, '', `<a class="btn" href="${SPU}Contacts/NewForm.aspx" target="_blank" rel="noopener">+ Kontakt</a>`)}
+      <input type="search" id="fkSearch" placeholder="Szukaj osoby…" style="width:100%;margin-bottom:8px">
+      <div class="dnotes" id="fkContacts">${contacts.length ? contacts.map(k => `<div class="dn" data-kname="${esc(lc(k.name))}" style="cursor:default"><div class="av" style="width:30px;height:30px;flex:0 0 30px;font-size:10.5px">${initials(k.name || k.mail)}</div>
+        <div><div class="h">${esc(k.name || '(bez nazwiska)')}${k.stan ? ' · <span style="font-weight:400;color:#6B7280">' + esc(k.stan) + '</span>' : ''}</div><div class="x">${[k.mail, k.tel].filter(Boolean).map(esc).join('  ·  ') || '—'}</div></div>
+        ${k.tel ? `<a class="btn" href="tel:${esc(k.tel.replace(/\s/g, ''))}" title="Zadzwoń" style="padding:0 8px">${svg('phone', '#16A34A')}</a>` : ''}</div>`).join('') : '<div class="empty" style="padding:20px">Brak kontaktów</div>'}</div></div>
+  </div></div>`; };
+AFTER.karta = () => { const back = () => goBack(() => go('firmy', 'lista'));
+  if ($('#fkBack0')) { $('#fkBack0').onclick = back; return; }
+  const c = curFirma();
+  $('#fkBack').onclick = back;
+  document.querySelectorAll('[data-tsg]').forEach(b => b.onclick = () => { ST.fk.tecsAll = b.dataset.tsg === '1'; render(); });
+  document.querySelectorAll('[data-ssg]').forEach(b => b.onclick = () => { ST.fk.salesAll = b.dataset.ssg === '1'; render(); });
+  document.querySelectorAll('[data-copynip]').forEach(el => el.onclick = () => copyText(el.dataset.copynip, 'Skopiowano NIP'));
+  $('#fkNote').onclick = () => noteModal({ firma: c.name, guid: c.guid, osoba: '', tel: '', contact: '', etap: '', etapP: '', opps: '', oppName: '', raw: { IdentyfikatorCompanies: c.guidRaw || '', Opps_ID: '' } });
+  document.querySelectorAll('[data-n]').forEach(d => d.onclick = () => { const n = DB.notes.find(z => z.id === +d.dataset.n);
+    openModal(`${mHead('note', '#5B6CDB', '#EEF0FC', `${dpl(n.data)}  ·  ${esc(n.osoba || '—')}  ·  ${esc(n.rodzaj)}`, `dodał(a): ${esc(n.creator || '—')}${n.fu ? '  ·  follow-up: ' + dpl(n.fu) : ''}`)}
+      <div class="ntext">${esc(n.text || '')}</div><div class="mfoot">${n.tel ? `<a class="btn" href="tel:${esc(n.tel.replace(/\s/g, ''))}">${svg('phone')} Zadzwoń</a>` : ''}<a class="btn" href="${SPU}Notes/EditForm.aspx?ID=${n.id}" target="_blank" rel="noopener">${svg('ext')} Edytuj w SharePoint</a><span style="flex:1"></span><button class="btn pri" data-close style="height:36px;padding:0 20px">Zamknij</button></div>`, 900); });
+  const sEl = $('#fkSearch'); if (sEl) sEl.oninput = () => { const q = lc(sEl.value); document.querySelectorAll('#fkContacts [data-kname]').forEach(el => el.style.display = !q || el.dataset.kname.includes(q) ? '' : 'none'); };
+};
 
 /* ================= KLIENCI — wykorzystanie TECS ================= */
 function clients() {
