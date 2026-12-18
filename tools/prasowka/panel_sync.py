@@ -76,15 +76,23 @@ def pull(out_path: str) -> None:
 
 
 def push(in_path: str) -> None:
+    """Scala lokalny plik z aktualnym Panel/prasowka.json w SharePoint (klucz = GUID firmy),
+    żeby wielu handlowców mogło niezależnie dopisywać swoje firmy bez nadpisywania cudzej pracy."""
     token = get_token()
     sid = site_id(token)
-    text = pathlib.Path(in_path).read_text(encoding="utf-8")
-    json.loads(text)  # walidacja: musi być poprawnym JSON-em, inaczej nic nie wysyłamy
+    local = json.loads(pathlib.Path(in_path).read_text(encoding="utf-8"))  # walidacja + dane do scalenia
+    try:
+        remote = graph_request("GET", f"/sites/{sid}/drive/root:/Panel/prasowka.json:/content", token).json()
+    except RuntimeError as e:
+        if "Graph 404" not in str(e):
+            raise
+        remote = {}
+    merged = {**remote, **local}  # lokalne wpisy (te same GUID-y) nadpisują tylko swoje firmy
     graph_request(
         "PUT", f"/sites/{sid}/drive/root:/Panel/prasowka.json:/content", token,
-        data=text.encode("utf-8"), headers={"Content-Type": "application/json"},
+        data=json.dumps(merged, ensure_ascii=False).encode("utf-8"), headers={"Content-Type": "application/json"},
     )
-    print("Zapisano Panel/prasowka.json")
+    print(f"Zapisano Panel/prasowka.json ({len(local)} firm z tego pliku scalone z {len(remote)} już istniejącymi, razem {len(merged)})")
 
 
 def main() -> None:
