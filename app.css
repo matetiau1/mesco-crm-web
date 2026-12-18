@@ -44,6 +44,7 @@ main{padding:12px 26px 30px;max-width:1600px;margin:0 auto}
 .tab.on .n{background:rgba(255,255,255,.25);color:#fff}
 .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;width:100%;padding-top:8px;border-top:1px solid var(--bd3)}
 select,input[type=search],input[type=date],input[type=text],textarea{font:inherit;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--bd2);border-radius:8px;background:#fff;color:var(--tx)}
+select{appearance:none;-webkit-appearance:none;-moz-appearance:none;padding-right:28px;background-repeat:no-repeat;background-size:14px;background-position:right 8px center;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236B7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>")}
 textarea{height:auto;padding:8px 10px;resize:vertical}
 select:focus,input:focus,textarea:focus{outline:none;border-color:var(--brand)}
 .btn{height:30px;padding:0 12px;border:1px solid var(--bd2);border-radius:8px;background:#fff;color:var(--brand);font:inherit;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
@@ -117,8 +118,22 @@ svg text{fill:var(--mut);font-size:11px;font-family:inherit}
 /* modal */
 #modal{position:fixed;inset:0;background:rgba(17,24,39,.55);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:40px 10px;overflow:auto}
 #modal[hidden]{display:none}
-.mbox{background:#fff;border-radius:16px;width:960px;max-width:100%;padding:16px 20px}
+.mbox{background:#fff;border-radius:16px;width:700px;max-width:100%;padding:16px 20px}
+.mbox.wide{width:960px}/* wyjątek: okno notatki ma dodatkowy panel osób z firmy, przy 700px nie dałoby się go zmieścić */
 .mbox .mh{display:flex;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--bd3)}
+.mbody{display:flex;gap:18px;align-items:flex-start}
+.mbody .mmain{flex:1;min-width:0}
+.mside{width:230px;flex:0 0 230px;border-left:1px solid var(--bd3);padding-left:16px}
+.mside .tt{font-size:12px;font-weight:600;color:var(--tx2);margin-bottom:8px}
+.mside input[type=search]{width:100%;margin-bottom:8px}
+.clist{max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.citem{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--bd3);border-radius:8px;cursor:pointer}
+.citem:hover{background:#F3F4F6}
+.citem.sel{border-color:#5B6CDB;background:#EEF0FC}
+.citem .av{width:28px;height:28px;flex:0 0 28px;border-radius:50%;background:#EEF0FC;color:#5B6CDB;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+.citem .cinfo{min-width:0;flex:1}
+.citem .cname{font-size:12.5px;font-weight:600;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.citem .csub{font-size:11px;color:#6B7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
 .fgrid label,.fl{font-size:12px;font-weight:600;color:var(--tx2);display:flex;flex-direction:column;gap:4px}
 .sec{font-size:11px;font-weight:600;color:var(--mut2);letter-spacing:.04em;margin-top:14px}
@@ -227,3 +242,16 @@ svg text{fill:var(--mut);font-size:11px;font-family:inherit}
 .gantt .gs{font-size:10.5px;fill:#6B7280}
 .glegend{display:flex;gap:14px;font-size:11.5px;color:#6B7280;margin:4px 2px}
 .glegend i{display:inline-block;width:12px;height:8px;border-radius:2px;margin-right:5px;vertical-align:middle}
+/* Okna z karty firmy: Supporty / Szkolenia / Stan posiadania */
+.splist-item{border:1px solid var(--bd3);border-radius:10px;padding:10px 12px;margin-bottom:8px;position:relative}
+.splist-item .top{display:flex;align-items:center;gap:8px}
+.splist-item .meta{font-size:11px;color:var(--mut);margin-top:4px}
+.splist-item .opis{font-size:12px;color:var(--tx2);margin-top:6px;white-space:pre-line}
+.spcols{display:flex;gap:18px;margin-top:12px}
+.spcol{flex:1;min-width:0;display:flex;flex-direction:column}
+.spcol-hdr{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.spcol-hdr .sub{font-size:11px;color:var(--mut)}
+.spsep{width:1px;background:var(--bd3);align-self:stretch}
+.spaddform{border:1px solid var(--bd2);border-radius:10px;padding:10px;margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+.spaddform label{font-size:11px;font-weight:600;color:var(--tx2);display:flex;flex-direction:column;gap:4px}
+.spdelconfirm{position:absolute;inset:0;background:rgba(17,24,39,.9);border-radius:10px;display:flex;align-items:center;gap:10px;padding:0 14px;color:#fff;font-size:12.5px}

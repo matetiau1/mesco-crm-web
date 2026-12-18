@@ -42,6 +42,7 @@ const I = {
   euro:"<path d='M4 10h12'/><path d='M4 14h9'/><path d='M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12c0 4.4 3.5 8 7.8 8 2 0 3.8-.8 5.2-2'/>",
   check:"<path d='M20 6 9 17l-5-5'/>",
   tag:"<path d='M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z'/><circle cx='7.5' cy='7.5' r='.5' fill='currentColor'/>",
+  edit:"<path d='M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z'/><path d='m15 5 4 4'/>",
 };
 const svg = (k, color, sw = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="${color || 'currentColor'}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${I[k] || ''}</svg>`;
 
@@ -66,6 +67,19 @@ const fyQ = d => { if (!d) return null; const m = d.getMonth()+1, y = d.getFullY
 const fyBase = () => TODAY.getMonth()+1 >= 11 ? TODAY.getFullYear() : TODAY.getFullYear()-1; // jak w Power Apps: b
 const qBounds = (b, q) => [[new Date(b,10,1), new Date(b+1,0,31)], [new Date(b+1,1,1), new Date(b+1,3,30)], [new Date(b+1,4,1), new Date(b+1,6,31)], [new Date(b+1,7,1), new Date(b+1,9,31)]][q-1];
 const qRange = (fy, q) => { const [a, b] = qBounds(fy-1, q); const mn = ['sty','lut','mar','kwi','maj','cze','lip','sie','wrz','paź','lis','gru']; return `${mn[a.getMonth()]} ${a.getFullYear()} – ${mn[b.getMonth()]} ${b.getFullYear()}`; };
+// Święta ustawowe PL (jak w support_ekran.yaml: Analiza inżynierów) — algorytm Gaussa na Wielkanoc
+const easterSunday = y => { const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25),
+  g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7,
+  m = Math.floor((a + 11 * h + 22 * l) / 451), month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(y, month - 1, day); };
+const polishHolidays = (y1, y2) => { const s = new Set();
+  for (let y = y1; y <= y2; y++) { const wn = easterSunday(y);
+    [new Date(y,0,1), new Date(y,0,6), wn, addDays(wn,1), new Date(y,4,1), new Date(y,4,3), addDays(wn,49), addDays(wn,60),
+      new Date(y,7,15), new Date(y,10,1), new Date(y,10,11), y >= 2025 ? new Date(y,11,24) : new Date(y,11,25), new Date(y,11,25), new Date(y,11,26)
+    ].forEach(d => s.add(+d)); }
+  return s; };
+const isBizDay = (d, hol) => { const w = d.getDay(); return w !== 0 && w !== 6 && !hol.has(+d); };
+const bizDays = (from, to, hol) => { if (!from || !to || from > to) return 0; let n = 0; for (let d = from; d <= to; d = addDays(d, 1)) if (isBizDay(d, hol)) n++; return n; };
 const toast = (msg, kind = '') => { const t = $('#toast'); t.textContent = msg; t.className = 'on ' + kind; clearTimeout(t._h); t._h = setTimeout(() => t.className = '', 2600); };
 const tip = $('#tip');
 const showTip = (e, html) => { tip.innerHTML = html; tip.style.display = 'block'; tip.style.left = Math.min(e.clientX+14, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = Math.min(e.clientY+14, innerHeight - tip.offsetHeight - 8) + 'px'; };
@@ -110,6 +124,10 @@ async function createItem(list, fields) {
   const r = await gfetch(`/sites/${SITE}/lists/${LIST[list]}/items`, { method: 'POST', body: JSON.stringify({ fields }) });
   return { id: +r.id };
 }
+async function deleteItem(list, id) {
+  if (MOCK) { const arr = MOCK.lists[list]; const i = arr.findIndex(x => x.id === id); if (i >= 0) arr.splice(i, 1); return; }
+  await gfetch(`/sites/${SITE}/lists/${LIST[list]}/items/${id}`, { method: 'DELETE' });
+}
 const isoNoon = d => d ? new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12).toISOString() : null;
 
 /* ================= dane ================= */
@@ -130,17 +148,29 @@ const F = {
   Opps_TECS: ['Numer_klienta','Nazwaszansysprzeda_x017c_y_TECS','Pocz_x0105_tek_TECS','Koniec_TECS','OpiekunLookupId','Warto_x015b__x0107_','FirmaID','Etap1','TP','IdentyfikatorCompanies','TECSGUID','Demo','DemoOffice','DemoAdmLookupId','Data_Follow_Up','TECScreator'],
   Oferty_TECS: ['ProducID','Cena_TECS','Liczba_licencji','SUMA','Rabat','IdentyfikatorTECS','TP','TPValue','Demo','FirmaIDofertaTECS','Pocz_x0105_tek_TECS','Koniec_TECS'],
   Cennik_CRM: ['Title','field_2','field_3'],
-  Support: ['Data','Czas','IdentyfikatorCompanies','StatusTicket','MailSubject','Dla_sprzeda_x017c_y'],
-  UczestnicySzkolen: ['GUIDFirmy','DataSzkolenia','WartoscDarmowegoSzkolenia'],
-  Szkolenia: ['GUIDFirmy','DataSzkolenia','WartoscDarmowegoSzkolenia'],
+  // Osoba/Creator/Opis/Status/SupportDay/Firma/TicketID/Zlecil — jak w pozostałych listach: zweryfikuj przy pierwszym teście lokalnym.
+  // Data_x0020_zako_x0144_czenia = "Data zakończenia" wg ekranu support_ekran.yaml — nazwa zakodowana wg wzorca (spacja/polskie znaki), niepewna, zweryfikuj.
+  Support: ['Data','Czas','IdentyfikatorCompanies','StatusTicket','MailSubject','Dla_sprzeda_x017c_y','Osoba','Creator','Opis','Status','SupportDay','Firma','TicketID','Zlecil','Data_x0020_zako_x0144_czenia'],
+  UczestnicySzkolen: ['GUIDFirmy','DataSzkolenia','WartoscDarmowegoSzkolenia','NazwaSzkolenia','ImieNazwisko'],
+  // Szkolenia_1 z yaml to ten sam SharePoint "Szkolenia" (osobna nazwa źródła danych tylko w Power Apps) — pola szkoleń klientów
+  // (GUIDFirmy/WartoscDarmowegoSzkolenia) i inżynierów (Prowadz_x0105_cy1 itd.) żyją na jednej liście; zweryfikuj przy pierwszym teście
+  Szkolenia: ['GUIDFirmy','DataSzkolenia','WartoscDarmowegoSzkolenia','Prowadz_x0105_cy1','Liczba_x0020_dni','GorzinyPrzygotowan','NazwaFirmy','NazwaSzkolenia'],
+  // Lista nieużywana dotąd w appce web — nazwy pól wg ekranu Power Apps (EkraWidokuFirmy), zweryfikuj przed pierwszym zapisem
+  StanPosiadania: ['IdentyfikatorCompanies','NazwaLicencji','LiczbaLicencji','KoniecTECS'],
+  // Nieobecności (urlopy/L4) do analizy obciążenia inżynierów wg support_ekran.yaml — lista i pola niezweryfikowane, tylko do odczytu
+  HRsecond: ['Pracownik1','PierwszyDzien','OstatniDzien','Urlop','L4','Opieka','Okolicznosciowy','LiczbaDni','Godziny'],
+  // ⚠️ nazwy pól zgadywane wg support_ekran.yaml: Status = tak → były pracownik (czas liczony do DataKoncaPracy), Dzial = dział/zespół (MES/CFD/EM/OP/MESex)
+  HRMain: ['Pracownik1','Status','DataKoncaPracy','Dzial'],
   KursyWalut: ['Waluta','Kurs'],
   activities: ['Notes_types'],
-  MEScoStaff: ['Imi_x0119_iNazwisko','Email'],
+  MEScoStaff: ['Imi_x0119_iNazwisko','Email','SupportName'],
   MarketingKontakty: ['Imie','Nazwisko','Email','Telefon','Firma','Zrodlo','GUIDWebinar','GUIDKontaktu','Obecny','KonwertLead','FollowUp'],
   Contacts: ['Email','ContactGUID','IdentyfikatorCompanies','FirmaID','Imi_x0119_','Nazwisko','Stanowisko','Telefon'],
   Webinary: ['Tytul','GUIDWebinar','DataWebinaru','Status','GrupaDocelowa'],
   Leady: ['Firma','Imi_x0119_inazwisko','Data','ZrodloLookupId','OpiekunLookupId','OstatniaDataFollowUp','FollowUp','JakTrafil','Efekt','Status','Wartosc','Komentarz'],
   Source: ['Title'],
+  // Stan zadań panelu handlowca (jeden wiersz na użytkownika) — zobacz stan-zadan-sharepoint.md. Lista opcjonalna: dopóki nie istnieje, items() zwraca [] z ostrzeżeniem w konsoli.
+  PanelHandlowca: ['Email','Rep','Json','Updated'],
 };
 async function loadAll() {
   loader('Pobieram dane z SharePoint…');
@@ -265,6 +295,32 @@ function build(R, users) {
   DB.szk = {}; const yAgo = addDays(TODAY, -365);
   [['A', R.UczestnicySzkolen], ['B', R.Szkolenia]].forEach(([k, arr]) => arr.forEach(s => { const g = lc(s.GUIDFirmy), d = toD(s.DataSzkolenia); if (!g || !d || d > TODAY || d < yAgo) return;
     const x = DB.szk[g] = DB.szk[g] || { A: 0, B: 0, n: 0, last: null }; x[k] += num(s.WartoscDarmowegoSzkolenia) || 0; x.n++; if (!x.last || d > x.last) x.last = d; }));
+  // listy surowe do okien Supporty / Szkolenia / Stan posiadania (karta firmy) i do modułu Supporty
+  // TYMCZASOWA DIAGNOSTYKA: Support.Creator wychodzi puste na produkcyjnych danych — loguję surowe pole pierwszego zgłoszenia,
+  // żeby sprawdzić w konsoli (F12), jak faktycznie nazywa się w SharePoint kolumna "opiekun w MESco" (TODO: usunąć po ustaleniu).
+  if (R.Support && R.Support.length) console.log('[diag] Support — surowe pola pierwszego zgłoszenia:', R.Support[0]);
+  DB.supAll = R.Support.map(s => { const g = lc(s.IdentyfikatorCompanies), d = toD(s.Data);
+    return { id: s.id, guid: g, firma: cname(s.IdentyfikatorCompanies, s.Firma), data: d, dataZakon: toD(s.Data_x0020_zako_x0144_czenia),
+      czas: num(s.Czas) || 0, osoba: s.Osoba || '', creator: s.Creator || '', zlecil: s.Zlecil || '', opis: s.Opis || '', closed: !!s.Status,
+      presales: !!s.Dla_sprzeda_x017c_y, supportDay: !!s.SupportDay, ticketId: s.TicketID || s.id, subject: s.MailSubject || '', statusTicket: s.StatusTicket || '',
+      typ: s.SupportDay ? 'Support Day' : s.Dla_sprzeda_x017c_y ? 'PreSales' : 'TECS' }; });
+  DB.supList = {}; DB.supAll.forEach(s => { if (s.guid) (DB.supList[s.guid] = DB.supList[s.guid] || []).push(s); });
+  DB.szkList = {}; R.UczestnicySzkolen.forEach(s => { const g = lc(s.GUIDFirmy), d = toD(s.DataSzkolenia); if (!g) return;
+    (DB.szkList[g] = DB.szkList[g] || []).push({ id: s.id, data: d, nazwa: s.NazwaSzkolenia || '(bez nazwy)', osoba: s.ImieNazwisko || '' }); });
+  DB.stanPos = {}; (R.StanPosiadania || []).forEach(s => { const g = lc(s.IdentyfikatorCompanies); if (!g) return;
+    (DB.stanPos[g] = DB.stanPos[g] || []).push({ id: s.id, nazwa: s.NazwaLicencji || '', liczba: num(s.LiczbaLicencji) || 0, koniec: toD(s.KoniecTECS) }); });
+  // licencje z aktywnym TECS do okna "Stan posiadania" — z już wczytanych Oferty_TECS/Opps_TECS, bez nowych pól SharePoint
+  const tecsCompBy = {}; DB.tecs.forEach(o => { tecsCompBy[o.guid] = { compGuid: o.compGuid, name: o.name, closed: DONE.includes(o.stage) }; });
+  DB.licTecs = {}; DB.tecsLines.forEach(l => { const t = tecsCompBy[l.g]; if (!t || !t.compGuid) return;
+    (DB.licTecs[t.compGuid] = DB.licTecs[t.compGuid] || []).push({ prod: l.prod, qty: l.qty, end: l.end, tp: l.tp, demo: l.demo, closed: t.closed, oppName: t.name }); });
+  // Analiza inżynierów (moduł Supporty): nieobecności, szkolenia prowadzone, lista inżynierów — listy/pola niezweryfikowane (patrz F)
+  DB.hrAbs = (R.HRsecond || []).map(h => ({ person: h.Pracownik1 || '', from: toD(h.PierwszyDzien), to: toD(h.OstatniDzien), days: num(h.LiczbaDni), hours: num(h.Godziny),
+    kind: h.Urlop ? 'Urlop' : h.L4 ? 'L4' : h.Opieka ? 'Opieka' : h.Okolicznosciowy ? 'Okolicznościowy' : '' })).filter(h => h.person && h.from && h.to && h.kind);
+  DB.szkTrain = (R.Szkolenia || []).map(s => ({ person: s.Prowadz_x0105_cy1 || '', data: toD(s.DataSzkolenia), dni: num(s.Liczba_x0020_dni) || 0, godzPrzyg: num(s.GorzinyPrzygotowan) || 0,
+    firma: s.NazwaFirmy || '', nazwa: s.NazwaSzkolenia || '' })).filter(s => s.person && s.data);
+  DB.staffSupport = [...new Set(R.MEScoStaff.map(s => s.SupportName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
+  // podział na zespoły (Dzial: MES/CFD/EM/OP/MESex) i byli pracownicy (Status=tak, czas liczony do DataKoncaPracy) — lista niezweryfikowana, patrz F
+  DB.hrMain = (R.HRMain || []).map(h => ({ person: h.Pracownik1 || '', left: !!h.Status, endDate: toD(h.DataKoncaPracy), dzial: h.Dzial || '' })).filter(h => h.person);
   // listy pomocnicze
   DB.owners = [...new Set(DB.tecs.map(o => o.owner).concat(DB.sales.map(o => o.owner)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
   // marketing: kontakty CRM po e-mailu, webinary, zapisy
@@ -288,25 +344,36 @@ function build(R, users) {
   // ostatni kontakt (dowolna notatka) per firma
   DB.lastByComp = {}; DB.notes.forEach(n => { if (!n.data) return; [n.guid, 'n:' + lc(n.firma)].forEach(k => { if (k && k !== 'n:' && (!DB.lastByComp[k] || n.data > DB.lastByComp[k])) DB.lastByComp[k] = n.data; }); });
   DB.quarters = [...new Map(DB.tecs.concat(DB.sales).filter(o => o.fq).map(o => [o.fq.key, o.fq])).values()].sort((a, b) => a.key - b.key);
+  // stan zadań panelu handlowca — jeden wiersz na użytkownika (patrz stan-zadan-sharepoint.md)
+  DB.panelRaw = R.PanelHandlowca || []; // wszystkie wiersze, do których mamy dostęp (kierownik widzi wszystkie, handlowiec tylko swój — uprawnienia listy)
+  const prow = DB.panelRaw.find(p => lc(p.Email) === lc(ME.mail));
+  DB.panelRowId = prow ? prow.id : null;
+  try { DB.panelState = (prow && prow.Json) ? JSON.parse(prow.Json) : { items: {} }; } catch (e) { DB.panelState = { items: {} }; }
+  if (!DB.panelState.items) DB.panelState.items = {};
 }
 
 /* ================= stan + routing ================= */
 const ST = { mod: 'dashboard', tab: 'todo', sort: {}, g: { owner: '', comp: '', q: '', seg: 'all' },
-  todo: { plus7: false, desc: false }, plan: { who: 'me', ciche: 14 }, sp: { who: 'me', seg: 'klient', dni: 365 }, akt: { od: new Date(TODAY.getFullYear(), TODAY.getMonth(), 1), do: TODAY, h: '', r: '', f: '' },
+  todo: { plus7: false, desc: false }, plan: { who: 'me', ciche: 14, showAllTasks: false }, sp: { who: 'me', seg: 'klient', dni: 365 }, akt: { od: new Date(TODAY.getFullYear(), TODAY.getMonth(), 1), do: TODAY, h: '', r: '', f: '' },
   rs: { tryb: 'szanse', od: null, do: null, desc: true, h: '', f: '', r: '', t: '', s: '', to: '', te: '', tf: '', pf: '', pl: '', onlyTP: false },
   hg: { pre: false, all: false, st: '', op: '' }, mk: { q: '', crm: '', min: 1, att: '', web: '' }, df: { all: false, op: '', st: '', f: '', lim: 60 }, sstage: '',
-  lf: { q: '', owner: '', status: '' } };
-try { const s = JSON.parse(localStorage.getItem('mescocrm') || '{}'); if (s.g) Object.assign(ST.g, s.g); } catch (e) {}
-const save = () => { try { localStorage.setItem('mescocrm', JSON.stringify({ g: ST.g })); } catch (e) {} };
+  lf: { q: '', owner: '', status: '' },
+  sv: { typ: '', who: 'all', f: '', op: '', od: new Date(TODAY.getFullYear(), 0, 1), do: new Date(TODAY.getFullYear(), 11, 31), del: null },
+  svr: { tab: 'obc', status: 'all', typ: 'all', op: '', f: '', zlec: '', od: new Date(TODAY.getFullYear(), 0, 1), do: new Date(TODAY.getFullYear(), 11, 31) },
+  svi: { od: new Date(TODAY.getFullYear(), 0, 1), do: TODAY, typ: 'all', inz: '', sort: 'Godz', grupa: '', byli: false },
+  svt: { rok: TODAY.getFullYear(), grupa: '', byli: false }, pact: { dni: 90 } };
+try { const s = JSON.parse(localStorage.getItem('mescocrm') || '{}'); if (s.g) Object.assign(ST.g, s.g); if (s.pact) Object.assign(ST.pact, s.pact); } catch (e) {}
+const save = () => { try { localStorage.setItem('mescocrm', JSON.stringify({ g: ST.g, pact: ST.pact })); } catch (e) {} };
 const MODS = {
-  dashboard: { name: 'Dashboard', icon: 'DASHBOARD', tabs: [['todo','To-Do','clock'],['plan','Plan na tydzień','KALENDARZ'],['pdemo','Kody demo — moi klienci','DEMO'],['spotk','Bez spotkań 12 mies.','users'],['akt','Aktywności','activity'],['sprz','Raport sprzedaży','OPPSY'],['godz','Godziny TECS / PreSales','bars'],['firmy','Bilans firm','FIRMY']] },
+  dashboard: { name: 'Dashboard', icon: 'DASHBOARD', tabs: [['todo','To-Do','clock'],['plan','Plan na tydzień','KALENDARZ'],['zespol','Zespół','users'],['pdemo','Kody demo — moi klienci','DEMO'],['spotk','Bez spotkań 12 mies.','users'],['akt','Aktywności','activity'],['sprz','Raport sprzedaży','OPPSY'],['godz','Godziny TECS / PreSales','bars'],['firmy','Bilans firm','FIRMY']] },
   tecs: { name: 'TECS — odnowienia', icon: 'TECSY', g: true, tabs: [['przeglad','Przegląd','DASHBOARD'],['otwarte','Do zamknięcia','clock'],['zamkniete','Zamknięte','check'],['ceny','Kontrola cen','euro'],['tp','TP','tag'],['bez-oferty','Bez oferty','alert'],['bez-notatek','Bez notatek','note']] },
   oppsy: { name: 'Szanse sprzedaży', icon: 'OPPSY', g: true, tabs: [['s-przeglad','Przegląd','DASHBOARD'],['s-otwarte','W toku','clock'],['s-zamkniete','Wygrane / przegrane','check'],['s-alerty','Alerty','alert']] },
   firmy: { name: 'Firmy', icon: 'FIRMY', g: true, noQ: true, tabs: [['lista','Lista firm','FIRMY'],['klienci','Wykorzystanie TECS','SUPPORTY']] },
   marketing: { name: 'Marketing — webinary i wydarzenia', icon: 'MARKETING', tabs: [['m-osoby','Uczestnicy','users'],['m-firmy','Firmy','FIRMY'],['m-web','Wydarzenia','KALENDARZ']] },
   demo: { name: 'Kody demo', icon: 'DEMO', g: true, noQ: true, tabs: [['demo-akt','Aktywne i kończące się','clock'],['demo-all','Wszystkie demo','list'],['demo-konw','Konwersja','OPPSY']] },
+  supporty: { name: 'Supporty', icon: 'SUPPORTY', noQ: true, tabs: [['sv-przeglad','Przegląd','DASHBOARD'],['sv-statystyki','Statystyki','bars'],['sv-inzynierowie','Analiza inżynierów','users']] },
 };
-const NAV = [['HR',null],['FIRMY','firmy'],['KONTAKTY',null],['KALENDARZ',null],['CENNIK',null],['SZKOLENIA',null],['OPPSY','oppsy'],['TECSY','tecs'],['DEMO','demo'],['PROSPECTING',null],['SUPPORTY',null],['ZADANIA',null],['MARKETING','marketing'],['DASHBOARD','dashboard'],['ADMIN',null],['USTAWIENIA',null]];
+const NAV = [['HR',null],['FIRMY','firmy'],['KONTAKTY',null],['KALENDARZ',null],['CENNIK',null],['SZKOLENIA',null],['OPPSY','oppsy'],['TECSY','tecs'],['DEMO','demo'],['PROSPECTING',null],['SUPPORTY','supporty'],['ZADANIA',null],['MARKETING','marketing'],['DASHBOARD','dashboard'],['ADMIN',null],['USTAWIENIA',null]];
 function fromHash() { const [m, t, id] = location.hash.slice(1).split('/').map(decodeURIComponent);
   if (m === 'oppsy' && t === 'opp' && id) { ST.mod = m; ST.tab = 'opp'; ST.oppId = +id; return; }
   if (m === 'firmy' && t === 'karta' && id) { ST.mod = m; ST.tab = 'karta'; ST.firmId = +id; return; }
@@ -501,8 +568,8 @@ AFTER.todo = () => {
 
 /* --- Plan na tydzień: zadania wyliczone z danych --- */
 const weekEnd = () => addDays(TODAY, (7 - TODAY.getDay()) % 7); // najbliższa niedziela
-function planData() {
-  const P = ST.plan, who = P.who === 'me' ? ME.name : P.who;
+function planData(whoOverride) {
+  const P = ST.plan, who = whoOverride !== undefined ? whoOverride : (P.who === 'me' ? ME.name : P.who);
   const mine = o => !who || o.owner === who;
   const opps = DB.sales.filter(o => o.grp === 'open' && mine(o) && o.close && o.days <= 30).sort((a, b) => a.days - b.days);
   const tecs = DB.tecs.filter(o => o.grp === 'open' && mine(o) && o.end && o.days <= 90).sort((a, b) => a.days - b.days);
@@ -564,6 +631,8 @@ VIEWS.plan = () => {
       ${kpi('Zaległe follow-upy', P.fu.length, P.fu.length ? 'najstarszy z ' + dpl(P.fu[0].fu) : 'wszystko zrobione', 'clock', '#DC2626', '#FEE2E2')}
       ${kpi('Oferty bez odpowiedzi', P.offers.length, `cisza ≥ ${S.ciche} dni`, 'box', '#D97706', '#FEF3E2')}</div></div>
   ${doZrobienia(P)}
+  ${aktywnoscSection(P.who)}
+  ${wynikiKwartalneSection(P.who)}
   ${tpSection(P)}
   ${supSection(P)}
   ${sec('OPPSY', '#5B6CDB', '#EEF0FC', 'Szanse sprzedaży — zamknięcie w ciągu 30 dni', 'Status1 = Aktywny, Spodziewane zamknięcie ≤ dziś + 30 dni (także te po terminie)', table('pl1', opC, P.opps, { k: P.who ? 2 : 3, asc: true }, { empty: 'Brak szans z zamknięciem w najbliższych 30 dniach' }))}
@@ -571,27 +640,145 @@ VIEWS.plan = () => {
   ${sec('clock', '#DC2626', '#FEE2E2', 'Zaległe follow-upy', 'Follow-up przed dzisiejszą datą, nieoznaczony jako zrobiony', table('pl3', fuC, P.fu, { k: 0, asc: true }, { empty: 'Brak zaległych follow-upów 🎉' }))}
   ${sec('box', '#D97706', '#FEF3E2', 'Wysłane oferty bez odpowiedzi', `Szanse z „oferta wysłana” (OFP) lub na etapie Oferta/Rewizja/Decyzja z ofertą + TECS „Oferta wysłana”, bez notatki od ≥ <select id="plCisza" style="height:24px;font-size:11.5px">${[7, 14, 21, 30].map(d => `<option ${S.ciche === d ? 'selected' : ''}>${d}</option>`).join('')}</select> dni`, table('pl4', ofC, P.offers, { k: P.who ? 6 : 7, asc: false }, { empty: 'Brak ofert czekających na odpowiedź' }))}`;
 };
-/* --- „Do zrobienia”: 5 krótkich list (maks. 15 pozycji) --- */
+/* --- „Do zrobienia”: jedna lista zadań z priorytetem i stanem (Zrobione / Za tydzień / Nie dotyczy) --- */
 const vK = v => v ? fmtK(v) + ' €' : '<span style="color:#9CA3AF">–</span>';
-const agoD = d => d == null ? '<span class="chip c-red">nigdy</span>' : `<span class="mono">${d} d</span>`;
+const vb = v => Math.min(25, (v || 0) / 20000); // dodatek do priorytetu za wartość (EUR), maks. 25 pkt
+function buildTasks(P) {
+  const T = [];
+  const add = (id, pri, color, kind, nameHtml, descHtml, action) => T.push({ id, pri, color, kind, nameHtml, descHtml, action });
+  P.tpl.filter(x => x.days != null && x.days >= 0 && x.days <= 90 && !x.opps.length).forEach(x => add(`tp-${x.g}`,
+    (x.days <= 30 ? 85 : 60) + vb(x.tpVal), 'c-red', 'TechPool', `${compLink(x.comp, x.g)} <span class="chip c-vio">TP</span>`,
+    `TechPool kończy się ${dpl(x.end)} (za ${x.days} dni), brak otwartej szansy`,
+    'Sprawdź zużycie licencji z puli, umów przegląd i otwórz szansę NB przed końcem puli.'));
+  P.tecs.forEach(o => add(`renew-${o.id}`, (o.days <= 14 ? 80 : 55) + vb(o.value), 'c-blue', 'Odnowienie TECS',
+    `${compLink(o.comp, o.compGuid)} <span style="font-size:11px;color:#9CA3AF">${tecsLink(o)}</span>`,
+    `${o.days >= 0 ? `TECS kończy się ${dpl(o.end)} (za ${o.days} dni)` : `TECS miał zakończyć się ${dpl(o.end)} (${-o.days} dni temu)`}, etap: ${esc(o.stage)}`,
+    o.stage === 'Przygotowanie oferty' ? 'Wyślij ofertę odnowienia i zaktualizuj etap w CRM.' : 'Dopytaj o decyzję i zamówienie; zaktualizuj etap w CRM.'));
+  P.leadsCold.forEach(l => { const junk = /śmieć|stracon|konkurenc/i.test(l.efekt || '');
+    add(`lead-${l.id}`, (junk ? 30 : 70) + Math.min(15, (l.idle || 0) / 4) + vb(l.wart), junk ? 'c-mut' : 'c-amb', 'Lead',
+      `<a class="lnk" href="${SPU}Leady/DispForm.aspx?ID=${l.id}" target="_blank" rel="noopener">${esc(l.firma || '(bez firmy)')}</a>`,
+      `Lead (${esc(l.zrodlo || l.jak || '—')}) bez reakcji od ${l.idle ?? '?'} dni, status: ${esc(l.status)}`,
+      junk ? `Lead oznaczony jako „${esc(l.efekt)}” – zamknij go w CRM.` : 'Skontaktuj się i wpisz follow-up albo zamknij lead.'); });
+  P.tecsFu.forEach(o => add(`tecsfu-${o.id}`, 65 + vb(o.value), 'c-amb', 'Follow-up TECS',
+    `${compLink(o.comp, o.compGuid)} <span style="font-size:11px;color:#9CA3AF">${tecsLink(o)}</span>`,
+    `Follow-up TECS z ${dpl(o.follow)} zaległy, etap: ${esc(o.stage)}`, 'Zadzwoń lub napisz i ustaw nową datę follow-upu.'));
+  const overdueComp = new Set(P.overdue.map(o => o.compGuid));
+  P.overdue.forEach(o => add(`overdue-${o.id}`, 50 + vb(o.eur), 'c-red', 'Szansa po terminie',
+    `${oppLink(o)}<div style="font-size:11px;color:#9CA3AF">${esc(o.comp)}</div>`,
+    `Data zamknięcia minęła ${dpl(o.close)}, etap: ${esc(o.stage)}`, 'Zamknij szansę albo przesuń datę zamknięcia na realną.'));
+  P.stale.filter(o => !overdueComp.has(o.compGuid)).forEach(o => add(`stale-${o.id}`, 40 + Math.min(10, (o.mv || 0) / 10) + vb(o.eur), 'c-amb', 'Szansa bez ruchu',
+    `${oppLink(o)}<div style="font-size:11px;color:#9CA3AF">${esc(o.comp)}</div>`,
+    `Szansa bez ruchu od ${o.mv} dni, etap: ${esc(o.stage)}`, 'Ustal następny krok z klientem i dodaj notatkę.'));
+  P.zan.slice().sort((a, b) => (b.ago ?? 1e9) - (a.ago ?? 1e9)).slice(0, 5).forEach(x => add(`negl-${x.c.guid}`,
+    25 + (x.ago == null ? 5 : Math.min(10, x.ago / 60)), 'c-mut', 'Klient bez kontaktu', compLink(x.c.name, x.c.guid),
+    x.ago == null ? 'Klient bez żadnej notatki w CRM' : `Klient bez kontaktu od ${x.ago} dni`, 'Krótki telefon lub mail: co słychać, jakie plany, licencje.'));
+  if (P.fu.length) add('fu', 35 + Math.min(20, P.fu.length), 'c-red', 'Follow-upy', `<a class="lnk" href="#dashboard/todo">Zaległe follow-upy</a>`,
+    `${P.fu.length} zaległych follow-upów w notatkach`, 'Przejrzyj notatki z datą follow-up w przeszłości: odhacz zrobione albo zaplanuj kontakt.');
+  return T;
+}
+// widoczność zadania wg zapisanego stanu (done/later/nd) — patrz stan-zadan-sharepoint.md
+function taskVisibility(id, items = DB.panelState.items) {
+  const s = items[id];
+  if (!s) return { show: true };
+  if (s.st === 'nd') return { show: false };
+  if (s.st === 'later') return { show: !(s.until && TODAY <= toD(s.until + 'T12:00')) };
+  if (s.st === 'done') { const days = Math.round((TODAY - new Date(s.at)) / 864e5);
+    return days >= 3 ? { show: true, warn: `Oznaczone jako zrobione ${dpl(new Date(s.at))}, ale CRM nadal to pokazuje – zaktualizuj wpis.` } : { show: false }; }
+  return { show: true };
+}
+function setTaskState(id, st) { DB.panelState.items[id] = { st, at: new Date().toISOString(), ...(st === 'later' ? { until: ds(addDays(TODAY, 7)) } : {}) }; schedulePanelSave(); }
+function schedulePanelSave() { clearTimeout(window.__panelSaveT); window.__panelSaveT = setTimeout(savePanelState, 500); }
+async function savePanelState() {
+  const cutoff = addDays(TODAY, -120);
+  Object.keys(DB.panelState.items).forEach(id => { if (new Date(DB.panelState.items[id].at) < cutoff) delete DB.panelState.items[id]; });
+  const fields = { Email: ME.mail, Rep: ME.name, Json: JSON.stringify(DB.panelState), Updated: new Date().toISOString() };
+  try { if (DB.panelRowId) await patchItem('PanelHandlowca', DB.panelRowId, fields); else { const r = await createItem('PanelHandlowca', fields); DB.panelRowId = r.id; } }
+  catch (e) { toast('Nie zapisano stanu zadań — sprawdź, czy lista PanelHandlowca istnieje w SharePoint: ' + e.message, 'err'); }
+}
 function doZrobienia(P) {
-  const card = (icon, c, bg, t, sub, id, cols, rows, def, empty) => `<div class="card panel dz">${ptitle(icon, c, bg, t, sub)}${table(id, cols, rows, def, { limit: 15, empty })}</div>`;
-  const firmaO = o => `<a class="lnk" href="#oppsy/opp/${o.id}" title="${esc(o.name)}">${esc(o.comp)}</a>${tpOf(o.compGuid).T.length ? ' ' + tpChip(o) : ''}`;
-  const stC = [{ h: 'Firma', v: o => o.comp, f: firmaO }, { h: 'Wartość', key: 'eur', num: 1, f: o => vK(o.eur) }, { h: 'Etap', key: 'stage', f: o => esc(o.stage || '—') }, { h: 'Bez ruchu', key: 'mv', num: 1, f: o => agoD(o.mv) }];
-  const ovC = [{ h: 'Firma', v: o => o.comp, f: firmaO }, { h: 'Wartość', key: 'eur', num: 1, f: o => vK(o.eur) }, { h: 'Etap', key: 'stage', f: o => esc(o.stage || '—') }, { h: 'Termin', key: 'close', num: 1, f: o => `<span class="mono">${ds(o.close)}</span>` }];
-  const zC = [{ h: 'Klient', v: x => x.c.name, f: x => compLink(x.c.name, x.c.guid) }, { h: 'Ostatni kontakt', v: x => x.ago ?? 99999, num: 1, f: x => agoD(x.ago) }];
-  const lC = [{ h: 'Firma', key: 'firma', f: l => `<a class="lnk" href="${SPU}Leady/DispForm.aspx?ID=${l.id}" target="_blank" rel="noopener">${esc(l.firma || '—')}</a>${l.osoba ? `<div style="font-size:11px;color:#9CA3AF">${esc(l.osoba)}</div>` : ''}` },
-    { h: 'Status', key: 'status' }, { h: 'Bez reakcji', v: l => l.idle ?? 99999, num: 1, f: l => l.idle == null ? '<span class="chip c-red">brak daty</span>' : `<span class="mono ${l.idle > 14 ? 'red' : ''}">${l.idle} d</span>` },
-    { h: 'Efekt / źródło', v: l => l.efekt || l.zrodlo || l.jak, f: l => esc([l.efekt, l.zrodlo || l.jak].filter(Boolean).join(' · ') || '—') }, { h: 'Wartość', key: 'wart', num: 1, f: l => l.wart ? fmtK(l.wart) : '<span style="color:#9CA3AF">–</span>' }];
-  const tC = [{ h: 'Firma', key: 'comp', f: o => compLink(o.comp, o.compGuid) }, { h: 'Wartość', key: 'value', num: 1, f: o => vK(o.value) }, { h: 'Etap', key: 'stage', f: o => esc(o.stage || '—') }, { h: 'Follow-up', key: 'follow', num: 1, f: o => `<span class="mono">${ds(o.follow)}</span>` }];
+  const mine = P.who === ME.name, btn = ME.staff && mine;
+  const all = buildTasks(P).map(t => ({ ...t, vis: taskVisibility(t.id) })).filter(t => t.vis.show).sort((a, b) => b.pri - a.pri);
+  const states = Object.values(DB.panelState.items);
+  const laterOrDone = states.filter(s => s.st === 'later' || s.st === 'done').length;
+  const doneWeek = states.filter(s => s.st === 'done' && (TODAY - new Date(s.at)) / 864e5 <= 7).length;
+  const shown = ST.plan.showAllTasks ? all : all.slice(0, 10);
+  const row = t => `<div class="fu">
+    <div class="top"><span class="firma">${t.nameHtml}</span><span class="chip ${t.color}">${esc(t.kind)}</span>${btn ? `<button class="btn ok" data-tdone="${t.id}" title="Zrobione">✓ Zrobione</button>` : ''}</div>
+    <div class="txt">${t.descHtml}</div>
+    ${t.vis.warn ? `<div class="bot"><span class="info" style="color:#DC2626">⚠ ${esc(t.vis.warn)}</span></div>` : ''}
+    <div class="bot"><span class="info">Co zrobić: ${esc(t.action)}</span>${btn ? `<button class="btn" data-tlater="${t.id}">Za tydzień</button><button class="btn gray" data-tnd="${t.id}">Nie dotyczy</button>` : ''}</div></div>`;
   const who = P.who ? '' : ' (cały zespół)';
-  return `<div class="dz-h"><h2>Do zrobienia${who}</h2></div><div class="dzgrid">
-    ${card('OPPSY', '#D97706', '#FEF3E2', 'Zastałe szanse', `${P.stale.length} z ${P.openS.length} bez ruchu od ponad 30 dni · ${fmtK(sum(P.stale, o => o.eur))} €`, 'dz1', stC, P.stale, { k: 1, asc: false }, 'Wszystkie szanse mają ruch w ostatnich 30 dniach')}
-    ${card('KALENDARZ', '#DC2626', '#FEE2E2', 'Szanse po terminie', `${P.overdue.length} z datą zamknięcia w przeszłości · ${fmtK(sum(P.overdue, o => o.eur))} €`, 'dz2', ovC, P.overdue, { k: 1, asc: false }, 'Brak szans po terminie')}
-    ${card('users', '#5B6CDB', '#EEF0FC', 'Zaniedbani klienci', `${P.zan.length} z ${P.kl.length} klientów bez kontaktu od ponad 90 dni`, 'dz3', zC, P.zan, { k: 1, asc: false }, 'Każdy klient miał kontakt w ostatnich 90 dniach')}
-    ${card('phone', '#0D9488', '#E0F5F3', 'Leady bez reakcji', `${P.leadsCold.length} z ${P.leadsOpen.length} otwartych leadów bez reakcji od ponad 14 dni`, 'dz4', lC, P.leadsOpen, { k: 2, asc: false }, 'Brak otwartych leadów')}
-    ${card('TECSY', '#7C3AED', '#F1EAFE', 'TECS: zaległy follow-up', `${P.tecsFu.length} pozycji z minionym terminem follow-up`, 'dz5', tC, P.tecsFu, { k: 3, asc: true }, 'Brak zaległych follow-upów TECS')}
-  </div><div class="desc" style="margin:6px 2px 14px">Listy pokazują do 15 pozycji, domyślnie od największej wartości lub najdłuższego braku kontaktu (kliknij nagłówek, by zmienić sortowanie). Zaległe follow-upy z notatek: ${P.fu.length}.</div>`;
+  return `<div class="card panel"><div class="dz-h"><h2>Do zrobienia${who}</h2></div>
+    ${all.length ? `<div class="fu-grid">${shown.map(row).join('')}</div>` : '<div class="empty">Brak zadań — wszystko zrobione 🎉</div>'}
+    <div class="desc" style="margin:10px 2px 4px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <span>${all.length} otwartych · ${laterOrDone} odłożonych lub zrobionych · zrobione w 7 dni: ${doneWeek}</span>
+      ${all.length > 10 ? `<button class="btn gray" id="dzMore">${ST.plan.showAllTasks ? 'Pokaż mniej' : `Pokaż wszystkie (${all.length})`}</button>` : ''}
+      ${btn ? `<button class="btn gray" id="dzReset" style="margin-left:auto">Przywróć odłożone i „nie dotyczy”</button>` : ''}
+    </div></div>`;
+}
+/* --- Moja aktywność (z porównaniem do średniej zespołu) --- */
+const ST_ACT_PERIODS = [[30, '30 dni'], [90, '90 dni'], [180, '180 dni'], [365, '12 mies.']];
+function activitySummary(who, days) {
+  const od = addDays(TODAY, -days), team = DB.owners.length || 1;
+  const notes = DB.notes.filter(n => n.data && n.data >= od && n.creator);
+  const mine = who ? notes.filter(n => n.creator === who) : notes;
+  const online = n => lc(n.rodzaj).startsWith('spotkanie online'), f2f = n => lc(n.rodzaj).startsWith('spotkanie f2f'), demo = n => lc(n.rodzaj).startsWith('demo');
+  const meetDemo = n => isMeet(n) || demo(n);
+  const opps = DB.sales.filter(o => o.openD && o.openD >= od && (!who || o.owner === who));
+  const oppsAll = DB.sales.filter(o => o.openD && o.openD >= od);
+  const won = DB.sales.filter(o => o.grp === 'won' && o.closedWin && o.closedWin >= od && (!who || o.owner === who));
+  const wonAll = DB.sales.filter(o => o.grp === 'won' && o.closedWin && o.closedWin >= od);
+  const lost = DB.sales.filter(o => o.grp === 'lost' && o.closedWin && o.closedWin >= od && (!who || o.owner === who));
+  // brak pola z datą utworzenia kontaktu/firmy w SharePoint (patrz F) — zamiast "nowe kontakty i firmy" ze specyfikacji liczymy nowe leady
+  const leads = DB.leads.filter(l => l.data && l.data >= od && (!who || l.owner === who));
+  const leadsAll = DB.leads.filter(l => l.data && l.data >= od);
+  return { n: mine.length, perWeek: (mine.length / (days / 7)).toLocaleString('pl-PL', { maximumFractionDigits: 1 }), avgN: Math.round(notes.length / team),
+    online: mine.filter(online).length, f2f: mine.filter(f2f).length, demo: mine.filter(demo).length, meetTotal: mine.filter(meetDemo).length, avgMeet: Math.round(notes.filter(meetDemo).length / team),
+    opps: opps.length, oppsVal: sum(opps, o => o.eur), avgOpps: Math.round(oppsAll.length / team),
+    won: sum(won, o => o.eur), wonN: won.length, lostN: lost.length, avgWon: Math.round(sum(wonAll, o => o.eur) / team),
+    leads: leads.length, avgLeads: Math.round(leadsAll.length / team) };
+}
+function aktywnoscSection(who) {
+  const days = ST.pact.dni, A = activitySummary(who, days), title = who ? 'Moja aktywność' : 'Aktywność zespołu';
+  const seg = ST_ACT_PERIODS.map(([d, l]) => `<button class="${days === d ? 'on' : ''}" data-actp="${d}">${l}</button>`).join('');
+  return `<div class="card panel">${ptitle('activity', '#2F6FD6', '#E8F0FD', title, `ostatnie ${days} dni`, `<div class="seg">${seg}</div>`)}
+    <div class="kpis" style="grid-template-columns:repeat(5,1fr)">
+      ${kpi('Aktywności w CRM', A.n, `${A.perWeek} / tydzień · średnia zespołu: ${A.avgN}`, 'list', '#2F6FD6', '#E8F0FD')}
+      ${kpi('Spotkania i dema', A.meetTotal, `online ${A.online} · F2F ${A.f2f} · demo ${A.demo} · średnia zespołu: ${A.avgMeet}`, 'DASHBOARD', '#7C3AED', '#F1EAFE')}
+      ${kpi('Nowe szanse', A.opps, `${eur(A.oppsVal)} · średnia zespołu: ${A.avgOpps}`, 'OPPSY', '#5B6CDB', '#EEF0FC')}
+      ${kpi('Wygrane', eur(A.won), `${A.wonN} wygr. / ${A.lostN} przegr. · średnia zespołu: ${eur(A.avgWon)}`, 'check', '#16A34A', '#E6F6EE')}
+      ${kpi('Nowe leady', A.leads, `średnia zespołu: ${A.avgLeads}`, 'phone', '#0D9488', '#E0F5F3')}
+    </div></div>`;
+}
+/* --- Wyniki kwartalne (handlowca i zespołu) --- */
+function qResults(who) {
+  const cur = fyQ(TODAY), b = fyBase(), [, qEnd] = qBounds(b, cur.q);
+  const prevQ = cur.q === 1 ? 4 : cur.q - 1, prevFy = cur.q === 1 ? cur.fy - 1 : cur.fy, prevKey = prevFy * 10 + prevQ;
+  const nextQ = cur.q === 4 ? 1 : cur.q + 1, nextFy = cur.q === 4 ? cur.fy + 1 : cur.fy, nextKey = nextFy * 10 + nextQ;
+  const NB = r => r === 'New Business' || r === 'New Logo', mine = o => !who || o.owner === who;
+  const pick = all => ({ all, mine: all.filter(mine) });
+  const closedNB = pick(DB.sales.filter(o => o.grp === 'won' && NB(o.rodz) && o.fq && o.fq.key === cur.key));
+  const closedNBPrev = DB.sales.filter(o => o.grp === 'won' && NB(o.rodz) && o.fq && o.fq.key === prevKey && mine(o));
+  const closedTECS = pick(DB.tecs.filter(o => o.grp === 'won' && o.fq && o.fq.key === cur.key));
+  const closedTECSPrev = DB.tecs.filter(o => o.grp === 'won' && o.fq && o.fq.key === prevKey && mine(o));
+  const openNB = pick(DB.sales.filter(o => o.grp === 'open' && NB(o.rodz) && o.close && o.close <= qEnd));
+  const openTECS = pick(DB.tecs.filter(o => o.grp === 'open' && o.fq && o.fq.key === cur.key));
+  const pipeNB = pick(DB.sales.filter(o => o.grp === 'open' && NB(o.rodz) && o.close && fyQ(o.close) && fyQ(o.close).key === nextKey));
+  const pipeTECS = pick(DB.tecs.filter(o => o.grp === 'open' && o.fq && o.fq.key === nextKey));
+  return { cur, nextLabel: `Q${nextQ}-FY${String(nextFy).slice(2)}`, closedNB, closedNBPrev, closedTECS, closedTECSPrev, openNB, openTECS, pipeNB, pipeTECS };
+}
+function wynikiKwartalneSection(who) {
+  const R = qResults(who), title = who ? `Moje wyniki kwartalne · ${R.cur.label}` : `Wyniki kwartalne zespołu · ${R.cur.label}`;
+  const nbBrk = L => `${L.filter(o => o.rodz === 'New Business').length} NB · ${L.filter(o => o.rodz === 'New Logo').length} New Logo`;
+  const team = (all, val) => who ? ` · zespół: ${eur(sum(all, val))}` : '';
+  return `<div class="card panel">${ptitle('euro', '#16A34A', '#E6F6EE', title, 'Rok obrotowy Ansys XI–X — jak w Raporcie sprzedaży; TECS i „otwarte w kwartale” liczone wg daty końca (brak daty startu w danych)')}
+    <div class="kpis" style="grid-template-columns:repeat(5,1fr)">
+      ${kpi(`Zamknięte NB · ${R.cur.label}`, eur(sum(R.closedNB.mine, o => o.eur)), `${R.closedNB.mine.length} szans · ${nbBrk(R.closedNB.mine)} · poprz. kwartał: ${eur(sum(R.closedNBPrev, o => o.eur))}${team(R.closedNB.all, o => o.eur)}`, 'OPPSY', '#16A34A', '#E6F6EE')}
+      ${kpi(`Zamknięte TECS · ${R.cur.label}`, eur(sum(R.closedTECS.mine, o => o.value)), `${R.closedTECS.mine.length} zamówień · poprz. kwartał: ${eur(sum(R.closedTECSPrev, o => o.value))}${team(R.closedTECS.all, o => o.value)}`, 'TECSY', '#0D9488', '#E0F5F3')}
+      ${kpi(`Otwarte NB do zamknięcia w ${R.cur.label}`, eur(sum(R.openNB.mine, o => o.eur)), `${R.openNB.mine.length} szans · ${nbBrk(R.openNB.mine)} · po terminie: ${R.openNB.mine.filter(o => o.days < 0).length}${team(R.openNB.all, o => o.eur)}`, 'clock', '#5B6CDB', '#EEF0FC')}
+      ${kpi(`Otwarte TECS w ${R.cur.label}`, eur(sum(R.openTECS.mine, o => o.value)), `${R.openTECS.mine.length} pozycji z końcem w kwartale${team(R.openTECS.all, o => o.value)}`, 'TECSY', '#7C3AED', '#F1EAFE')}
+      ${kpi(`Pipeline NB · ${R.nextLabel}`, eur(sum(R.pipeNB.mine, o => o.eur)), `${R.pipeNB.mine.length} szans · ${nbBrk(R.pipeNB.mine)} · TECS: ${eur(sum(R.pipeTECS.mine, o => o.value))}${team(R.pipeNB.all, o => o.eur)}`, 'box', '#D97706', '#FEF3E2')}
+    </div></div>`;
 }
 /* --- TechPool, zaangażowanie klienta, ocena konwersji --- */
 const normP = p => lc(p).replace(/^ansys\s+/, '').replace(/\s+/g, ' ');
@@ -661,7 +848,54 @@ AFTER.plan = () => {
   document.querySelectorAll('[data-pnote]').forEach(b => b.onclick = () => { const [k, id] = b.dataset.pnote.split('|');
     if (k === 'opp') { const x = DB.sales.find(o => o.id === +id); noteModal(oppNoteSrc(x)); }
     else { const o = DB.tecs.find(t => t.id === +id); noteModal({ firma: o.comp, guid: o.compGuid, osoba: '', tel: '', contact: '', etap: o.stage, etapP: '', opps: o.guid, oppName: o.name || 'TECS', raw: { IdentyfikatorCompanies: o.raw.IdentyfikatorCompanies || '', Opps_ID: o.raw.TECSGUID || '' } }); } });
+  document.querySelectorAll('[data-tdone]').forEach(b => b.onclick = () => { setTaskState(b.dataset.tdone, 'done'); render(); });
+  document.querySelectorAll('[data-tlater]').forEach(b => b.onclick = () => { setTaskState(b.dataset.tlater, 'later'); render(); });
+  document.querySelectorAll('[data-tnd]').forEach(b => b.onclick = () => { setTaskState(b.dataset.tnd, 'nd'); render(); });
+  if ($('#dzMore')) $('#dzMore').onclick = () => { ST.plan.showAllTasks = !ST.plan.showAllTasks; render(); };
+  if ($('#dzReset')) $('#dzReset').onclick = () => { Object.keys(DB.panelState.items).forEach(id => { if (DB.panelState.items[id].st !== 'done') delete DB.panelState.items[id]; }); schedulePanelSave(); render(); };
+  document.querySelectorAll('[data-actp]').forEach(b => b.onclick = () => { ST.pact.dni = +b.dataset.actp; save(); render(); });
 };
+
+/* --- Zespół: tabela KPI per handlowiec (widok kierownika/zespołu) --- */
+VIEWS.zespol = () => {
+  const owners = DB.owners;
+  const rows = owners.map(owner => {
+    const P = planData(owner), R = qResults(owner), A = activitySummary(owner, 90);
+    const prow = DB.panelRaw.find(p => lc(p.Rep) === lc(owner));
+    let items = {};
+    if (prow && prow.Json) { try { items = JSON.parse(prow.Json).items || {}; } catch (e) {} }
+    const tasks = buildTasks(P).map(t => taskVisibility(t.id, items));
+    const states = Object.values(items);
+    return { owner, R,
+      open: tasks.filter(t => t.show).length, wrocily: tasks.filter(t => t.show && t.warn).length,
+      done7: states.filter(s => s.st === 'done' && (TODAY - new Date(s.at)) / 864e5 <= 7).length,
+      nd: states.filter(s => s.st === 'nd').length,
+      akt: A.n, meet: A.meetTotal, lastSeen: prow && prow.Updated ? toD(prow.Updated.slice(0, 10) + 'T12:00') : null, hasPanel: !!prow };
+  });
+  // widzimy stan zadań kogoś innego tylko wtedy, gdy mamy do tego uprawnienia w SharePoint (patrz stan-zadan-sharepoint.md) — wtedy dopiero ma sens pokazywać te kolumny
+  const seeOthers = rows.some(r => r.hasPanel && r.owner !== ME.name);
+  const cols = [
+    { h: 'Handlowiec', key: 'owner', f: r => `<a class="lnk" data-gorep="${esc(r.owner)}">${esc(r.owner)}${r.owner === ME.name ? ' <span class="chip c-br">Ty</span>' : ''}</a>` },
+    { h: 'NB zamknięte', v: r => sum(r.R.closedNB.mine, o => o.eur), num: 1, f: r => eur(sum(r.R.closedNB.mine, o => o.eur)) },
+    { h: 'TECS zamknięte', v: r => sum(r.R.closedTECS.mine, o => o.value), num: 1, f: r => eur(sum(r.R.closedTECS.mine, o => o.value)) },
+    { h: 'NB otwarte w kw.', v: r => sum(r.R.openNB.mine, o => o.eur), num: 1, f: r => eur(sum(r.R.openNB.mine, o => o.eur)) },
+    { h: 'Po terminie', v: r => r.R.openNB.mine.filter(o => o.days < 0).length, num: 1 },
+    { h: 'Pipeline nast. kw.', v: r => sum(r.R.pipeNB.mine, o => o.eur), num: 1, f: r => eur(sum(r.R.pipeNB.mine, o => o.eur)) },
+    { h: 'Aktywności (90d)', key: 'akt', num: 1 }, { h: 'Spotkania (90d)', key: 'meet', num: 1 },
+  ];
+  if (seeOthers) cols.push({ h: 'Zadania otwarte', key: 'open', num: 1 }, { h: 'Zrobione 7 dni', key: 'done7', num: 1 },
+    { h: 'Wróciły', key: 'wrocily', num: 1, f: r => r.wrocily ? `<span class="chip c-red">${r.wrocily}</span>` : '0' }, { h: 'Nie dotyczy', key: 'nd', num: 1 },
+    { h: 'Aktywność w panelu', v: r => r.lastSeen ? +r.lastSeen : -1, f: r => r.lastSeen ? dpl(r.lastSeen) : '<span class="chip c-amb">jeszcze nie otwierał</span>' });
+  const R0 = qResults('');
+  return `<div class="card panel">${ptitle('users', '#5B6CDB', '#EEF0FC', 'Zespół', `Wyniki kwartalne i aktywność · ${R0.cur.label}${seeOthers ? '' : ' · stan zadań innych osób niewidoczny (brak uprawnień do ich wiersza w PanelHandlowca)'}`)}
+    <div class="kpis" style="grid-template-columns:repeat(4,1fr)">
+      ${kpi(`Zamknięte NB · ${R0.cur.label}`, eur(sum(R0.closedNB.mine, o => o.eur)), `${R0.closedNB.mine.length} szans`, 'OPPSY', '#16A34A', '#E6F6EE')}
+      ${kpi(`Otwarte NB · ${R0.cur.label}`, eur(sum(R0.openNB.mine, o => o.eur)), `${R0.openNB.mine.filter(o => o.days < 0).length} po terminie`, 'clock', '#5B6CDB', '#EEF0FC')}
+      ${kpi(`Pipeline · ${R0.nextLabel}`, eur(sum(R0.pipeNB.mine, o => o.eur)), `${R0.pipeNB.mine.length} szans`, 'box', '#D97706', '#FEF3E2')}
+      ${kpi('Handlowców', owners.length, '', 'users', '#7C3AED', '#F1EAFE')}</div>
+    ${table('zesp', cols, rows, { k: 1, asc: false })}</div>`;
+};
+AFTER.zespol = () => { document.querySelectorAll('[data-gorep]').forEach(a => a.onclick = e => { e.preventDefault(); ST.plan.who = a.dataset.gorep; go('dashboard', 'plan'); }); };
 
 /* --- Kody demo — moi klienci: oś czasu + zaangażowanie (jak TechPool) --- */
 function pdData() {
@@ -765,15 +999,34 @@ AFTER.spotk = () => {
 };
 /* --- modal notatki po follow-upie --- */
 function noteModal(src) {
-  const st = { rodzaj: '', dni: 0 };
+  const st = { rodzaj: '', dni: 0, contactGuid: '', q: '' };
   const rodz = DB.rodzaje;
+  const contacts = src.guid ? DB.contacts.filter(k => k.compGuid === lc(src.guid)).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'pl')) : [];
+  const hasPanel = contacts.length > 0;
+  const cinit = n => (n || '').trim().split(/\s+/).map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
   const m = $('#modal'); m.hidden = false;
+  let check = () => {};
+  const renderList = () => {
+    const q = lc(st.q);
+    const filtered = contacts.filter(k => !q || lc(k.name).includes(q));
+    $('#mCList').innerHTML = filtered.length ? filtered.map(k => `<div class="citem ${st.contactGuid === k.guid ? 'sel' : ''}" data-c="${esc(k.guid)}"><div class="av">${esc(cinit(k.name))}</div><div class="cinfo"><div class="cname">${esc(k.name || k.mail || '—')}</div><div class="csub">${esc(k.stan || k.tel || k.mail || '')}</div></div></div>`).join('') : '<div class="empty" style="padding:10px 0">Brak osób</div>';
+    $('#mCList').querySelectorAll('[data-c]').forEach(el => el.onclick = () => {
+      const g = el.dataset.c, k = contacts.find(c => c.guid === g);
+      st.contactGuid = g; $('#mOsoba').value = k ? (k.name || k.mail || '') : '';
+      renderList(); check();
+    });
+  };
   const draw = () => {
     const quick = [['Telefon', 'telefon'], ['Oferta', 'oferta'], ['Demo', 'demo']];
-    m.innerHTML = `<div class="mbox"><div class="mh"><div class="ic" style="width:36px;height:36px;border-radius:8px;background:#FEF3E2;display:flex;align-items:center;justify-content:center">${svg('note', '#D97706')}</div>
+    const sideHtml = hasPanel ? `<div class="mside"><div class="tt">Osoby z firmy</div>
+        <input type="search" id="mCQ" placeholder="Szukaj osoby…" value="${esc(st.q)}">
+        <div class="clist" id="mCList"></div></div>` : '';
+    m.innerHTML = `<div class="mbox ${hasPanel ? 'wide' : ''}"><div class="mh"><div class="ic" style="width:36px;height:36px;border-radius:8px;background:#FEF3E2;display:flex;align-items:center;justify-content:center">${svg('note', '#D97706')}</div>
       <div style="flex:1"><div style="font-weight:600;font-size:15px">${esc(src.firma || 'Notatka')}</div><div class="sub" style="font-size:11.5px;color:#6B7280">${src.id ? 'Nowa notatka po follow-upie' : (src.oppName ? 'Nowa notatka do szansy ' + esc(src.oppName) : 'Nowa notatka')} · ${esc(src.osoba || '—')}${src.tel ? ' · ' + esc(src.tel) : ''}</div></div>
       <button class="btn gray" id="mClose" title="Zamknij">${svg('x')}</button></div>
-      <div class="fgrid"><label>Data wydarzenia<input type="date" id="mData" value="${ds(TODAY)}"></label><label>Osoba<input type="text" id="mOsoba" value="${esc(src.osoba)}"></label>
+      <div class="mbody" style="margin-top:12px"><div class="mmain">
+      <div class="fgrid" style="margin-top:0"><label>Data wydarzenia<input type="date" id="mData" value="${ds(TODAY)}"></label>
+      <label>Osoba<input type="text" id="mOsoba" value="${esc(src.osoba)}" placeholder="${hasPanel ? 'wybierz z listy albo wpisz' : ''}"></label>
       <label>Rodzaj kontaktu *<select id="mRodz"><option value="">Wybierz rodzaj</option>${rodz.map(r => `<option value="${r.id}" ${lc(r.name).startsWith(st.rodzaj) && st.rodzaj ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label></div>
       <label class="fl" style="margin-top:12px">Notatka *<textarea id="mTxt" rows="6" placeholder="Co ustaliliście?"></textarea></label>
       <div class="sec">KOLEJNY FOLLOW-UP</div>
@@ -782,23 +1035,26 @@ function noteModal(src) {
       <label style="flex-direction:row;align-items:center;gap:8px;${src.id ? '' : 'visibility:hidden'}"><input type="checkbox" id="mClosePrev" ${src.id ? 'checked' : ''}> poprzedni follow-up: oznacz jako zrobiony</label></div>
       <div class="desc" style="margin-top:12px">Szybki wybór: rodzaj kontaktu + termin kolejnego follow-upu</div>
       ${quick.map(([l, k]) => `<div class="qrow"><b>${l}</b>${[[7,'7 dni'],[14,'14 dni'],[21,'21 dni'],[28,'28 dni'],[56,'2 miesiące']].map(([d, t]) => `<button class="btn ${st.rodzaj === k && st.dni === d ? 'sel' : ''}" data-q="${k}|${d}">${t}</button>`).join('')}</div>`).join('')}
-      <div class="mfoot"><span id="mMiss" style="font-size:12.5px"></span><span style="flex:1"></span><button class="btn gray" id="mCancel" style="height:38px;width:110px;justify-content:center">Anuluj</button><button class="btn pri" id="mSave" style="height:38px;padding:0 20px">Zapisz notatkę</button></div></div>`;
+      <div class="mfoot"><span id="mMiss" style="font-size:12.5px"></span><span style="flex:1"></span><button class="btn gray" id="mCancel" style="height:38px;width:110px;justify-content:center">Anuluj</button><button class="btn pri" id="mSave" style="height:38px;padding:0 20px">Zapisz notatkę</button></div></div>${sideHtml}</div></div>`;
     const txt = m.querySelector('#mTxt'); if (draw._txt) txt.value = draw._txt;
-    const check = () => { const miss = []; if (!$('#mRodz').value) miss.push('rodzaj'); if (!txt.value.trim()) miss.push('notatka'); if ($('#mFu').checked && !$('#mFuD').value) miss.push('data follow-upu');
+    if (hasPanel) renderList();
+    check = () => { const miss = []; if (!$('#mRodz').value) miss.push('rodzaj'); if (!txt.value.trim()) miss.push('notatka'); if ($('#mFu').checked && !$('#mFuD').value) miss.push('data follow-upu');
       $('#mMiss').textContent = miss.length ? 'Uzupełnij: ' + miss.join(', ') : 'Gotowe do zapisu'; $('#mMiss').style.color = miss.length ? '#D97706' : '#16A34A'; $('#mSave').disabled = !!miss.length; };
     m.querySelectorAll('input,select,textarea').forEach(el => el.oninput = el.onchange = check); check();
+    $('#mOsoba').oninput = () => { st.contactGuid = ''; if (hasPanel) renderList(); check(); };
+    if (hasPanel) $('#mCQ').oninput = () => { st.q = $('#mCQ').value; renderList(); };
     m.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const [k, d] = b.dataset.q.split('|'); st.rodzaj = k; st.dni = +d; draw._txt = txt.value; draw(); });
     $('#mClose').onclick = $('#mCancel').onclick = () => { m.hidden = true; m.innerHTML = ''; };
     $('#mSave').onclick = async () => {
       const r = rodz.find(x => String(x.id) === $('#mRodz').value), fuOn = $('#mFu').checked, fuD = fuOn ? toD($('#mFuD').value + 'T12:00:00') : null, d = toD($('#mData').value + 'T12:00:00') || TODAY;
-      const f = { Firma: src.firma, IdentyfikatorCompanies: src.raw.IdentyfikatorCompanies || '', IdentyfikatorContact: src.contact, Opps_ID: src.raw.Opps_ID || '', Etap: src.etap, EtapProspecting: src.etapP, Telefon: src.tel,
+      const f = { Firma: src.firma, IdentyfikatorCompanies: src.raw.IdentyfikatorCompanies || '', IdentyfikatorContact: st.contactGuid || src.contact || '', Opps_ID: src.raw.Opps_ID || '', Etap: src.etap, EtapProspecting: src.etapP, Telefon: src.tel,
         Osoba: $('#mOsoba').value, TypeLookupId: String(r.id), Rodzaj1: r.name, Data: isoNoon(d), Totatka: txt.value, DodajFollowUp: fuOn, FollowUpStatus: false, Creator: ME.name };
       if (fuD) f.Follow_up = isoNoon(fuD);
       Object.keys(f).forEach(k => (f[k] === '' || f[k] == null) && delete f[k]);
       $('#mSave').disabled = true;
       try {
         const res = await createItem('Notes', f);
-        DB.notes.push({ id: res.id, firma: src.firma, guid: src.guid, osoba: f.Osoba, rodzaj: r.name, typeId: r.id, text: f.Totatka, data: d, fu: fuD, fuDone: false, creator: ME.name, tel: src.tel, calls: 0, opps: src.opps, contact: src.contact, etap: src.etap, etapP: src.etapP, raw: f });
+        DB.notes.push({ id: res.id, firma: src.firma, guid: src.guid, osoba: f.Osoba, rodzaj: r.name, typeId: r.id, text: f.Totatka, data: d, fu: fuD, fuDone: false, creator: ME.name, tel: src.tel, calls: 0, opps: src.opps, contact: f.IdentyfikatorContact || '', etap: src.etap, etapP: src.etapP, raw: f });
         if ($('#mClosePrev').checked && src.id) { await patchItem('Notes', src.id, { FollowUpStatus: true }); src.fuDone = true; }
         m.hidden = true; m.innerHTML = ''; toast('Notatka zapisana' + (fuD ? ' – follow-up ' + dpl(fuD) : ''), 'ok'); render();
       } catch (e) { $('#mSave').disabled = false; toast('Błąd zapisu: ' + e.message, 'err'); }
@@ -1133,7 +1389,7 @@ AFTER.opp = () => {
     if (st === 'Zamknięty wygrany') { const { m, close } = openModal(`${mHead('check', '#16A34A', '#E6F6EE', 'Gratulacje, wygrana! 🥳', 'Zamykasz oppsa jako wygranego — podaj datę zamknięcia')}
       <div class="fgrid"><label>Data zamknięcia *<input type="date" id="wD" value="${ds(x.closedWin || TODAY)}"></label></div>
       <div class="desc" style="margin-top:12px">Nowy TECS po wygranej założysz w Power Apps (formularz TECS_newOpps).</div>
-      <div class="mfoot"><span style="flex:1"></span><button class="btn gray" data-close style="height:36px">Anuluj</button><button class="btn pri" id="wS" style="height:36px;background:#16A34A;border-color:#16A34A">Zapisz</button></div>`, 600);
+      <div class="mfoot"><span style="flex:1"></span><button class="btn gray" data-close style="height:36px">Anuluj</button><button class="btn pri" id="wS" style="height:36px;background:#16A34A;border-color:#16A34A">Zapisz</button></div>`);
       $('#wS').onclick = () => { const d = $('#wD').value; if (!d) return toast('Podaj datę zamknięcia', 'err'); $('#wS').disabled = true;
         saveSale(x, { Status1: 'Zamknięty wygrany', ClosedDate: isoNoon(toD(d + 'T12:00:00')) }, 'Opps zamknięty jako wygrany').then(() => { close(); render(); }).catch(e => { $('#wS').disabled = false; toast('Błąd zapisu: ' + e.message, 'err'); }); };
       return; }
@@ -1141,7 +1397,7 @@ AFTER.opp = () => {
     const { close } = openModal(`${mHead('x', '#DC2626', '#FEE2E2', 'Zamknięcie jako przegrany', 'Podaj powody, dla których zamykasz oppsa')}
       <div class="sec">POWODY</div><div class="lostp">${[['DR_Odrzucony','Odrzucony DR'],['Konkurencja','Konkurencja'],['BrakDofinansowania','Brak dofinansowania']].map(([k, l]) => `<button data-p="${k}" class="${p[k] ? 'on' : ''}">${p[k] ? '✓  ' : ''}${l}</button>`).join('')}</div>
       <label class="fl" style="margin-top:12px">Notatka<textarea id="lN" rows="8" placeholder="Co zdecydowało? Czego się nauczyliśmy?">${esc(r.Zamkni_x0119_tyOppsNotes || '')}</textarea></label>
-      <div class="mfoot"><span style="flex:1"></span><button class="btn gray" data-close style="height:36px">Anuluj</button><button class="btn pri" id="lS" style="height:36px;background:#DC2626;border-color:#DC2626">Zamknij oppsa</button></div>`, 800);
+      <div class="mfoot"><span style="flex:1"></span><button class="btn gray" data-close style="height:36px">Anuluj</button><button class="btn pri" id="lS" style="height:36px;background:#DC2626;border-color:#DC2626">Zamknij oppsa</button></div>`);
     document.querySelectorAll('[data-p]').forEach(b2 => b2.onclick = () => { const k = b2.dataset.p; p[k] = !p[k]; b2.classList.toggle('on', p[k]); b2.textContent = (p[k] ? '✓  ' : '') + b2.textContent.replace('✓  ', ''); });
     $('#lS').onclick = () => { $('#lS').disabled = true; saveSale(x, { Status1: 'Zamknięty przegrany', ...p, Zamkni_x0119_tyOppsNotes: $('#lN').value }, 'Opps zamknięty jako przegrany').then(() => { close(); render(); }).catch(e => { $('#lS').disabled = false; toast('Błąd zapisu: ' + e.message, 'err'); }); };
   });
@@ -1150,7 +1406,7 @@ AFTER.opp = () => {
   $('#dsNote').onclick = $('#dsNote2').onclick = addNote;
   document.querySelectorAll('[data-n]').forEach(d => d.onclick = () => { const n = DB.notes.find(z => z.id === +d.dataset.n);
     openModal(`${mHead('note', '#5B6CDB', '#EEF0FC', `${dpl(n.data)}  ·  ${esc(n.osoba || '—')}  ·  ${esc(n.rodzaj)}`, `Etap: ${esc(n.etap || '—')}  ·  dodał(a): ${esc(n.creator || '—')}${n.fu ? '  ·  follow-up: ' + dpl(n.fu) : ''}`)}
-      <div class="ntext">${esc(n.text || '')}</div><div class="mfoot">${n.tel ? `<a class="btn" href="tel:${esc(n.tel.replace(/\s/g, ''))}">${svg('phone')} Zadzwoń</a>` : ''}<a class="btn" href="${SPU}Notes/EditForm.aspx?ID=${n.id}" target="_blank" rel="noopener">${svg('ext')} Edytuj w SharePoint</a><span style="flex:1"></span><button class="btn pri" data-close style="height:36px;padding:0 20px">Zamknij</button></div>`, 900); });
+      <div class="ntext">${esc(n.text || '')}</div><div class="mfoot">${n.tel ? `<a class="btn" href="tel:${esc(n.tel.replace(/\s/g, ''))}">${svg('phone')} Zadzwoń</a>` : ''}<a class="btn" href="${SPU}Notes/EditForm.aspx?ID=${n.id}" target="_blank" rel="noopener">${svg('ext')} Edytuj w SharePoint</a><span style="flex:1"></span><button class="btn pri" data-close style="height:36px;padding:0 20px">Zamknij</button></div>`); });
   // oferty
   const recalc = btn => run(btn, () => saveSale(x, { Warto_x015b__x0107_wEUR: Math.round(sum(DB.offers[x.guid] || [], o => num(o.Suma)) * 100) / 100 }, 'Przeliczono wartość oppsa'));
   $('#dsRecalc').onclick = e => recalc(e.currentTarget);
@@ -1164,7 +1420,7 @@ AFTER.opp = () => {
       <div class="mfoot"><span class="desc" style="margin:0;max-width:420px">${diff ? 'Pomarańczowa wartość = suma pozycji różni się od wartości oppsa. Kliknij „Przelicz wartość”.' : ''}</span><span style="flex:1"></span>
       <div style="text-align:right"><div style="font-size:11px;color:#6B7280">Suma pozycji</div><div style="font-weight:600;font-size:15px">${f2(s0)} €</div></div>
       <div style="text-align:right;margin-left:18px"><div style="font-size:11px;color:#6B7280">Wartość oppsa w systemie</div><div style="font-weight:600;font-size:15px;color:${diff ? '#D97706' : '#16A34A'}">${f2(x.eur)} €</div></div>
-      <button class="btn" id="ofRe" style="height:36px;margin-left:12px">${svg('euro')} Przelicz wartość</button></div>`, 1200);
+      <button class="btn" id="ofRe" style="height:36px;margin-left:12px">${svg('euro')} Przelicz wartość</button></div>`, 1100); // wyjątek: tabela produktów ma 9 kolumn, przy standardowych 700px nie dałoby się jej czytać
     $('#ofRe').onclick = e => { close(); recalc(e.currentTarget); }; };
 };
 
@@ -1321,8 +1577,10 @@ VIEWS.karta = () => { const c = curFirma();
       <div class="card dc">${ptitle('note', '#5B6CDB', '#EEF0FC', `Notatki (${notes.length})`, '', `<button class="btn pri" id="fkNote">+ Dodaj notatkę</button>`)}
         <div class="dnotes">${notes.length ? notes.slice(0, 20).map(n => `<div class="dn" data-n="${n.id}"><div><div class="h">${dpl(n.data)} · ${esc(n.osoba || '—')} · ${esc(n.rodzaj)}</div><div class="x">${esc(String(n.text).replace(/\n/g, ' '))}</div></div>
           ${n.fu ? `<span class="chip ${n.fuDone ? 'c-mut' : n.fu < TODAY ? 'c-red' : 'c-amb'}">FollUp ${dpl(n.fu).slice(0, 5)}${n.fuDone ? ' ✓' : ''}</span>` : ''}${svg('chevR', '#9CA3AF')}</div>`).join('') : '<div class="empty" style="padding:20px">Brak notatek</div>'}</div></div>
-      <div class="card dc"><div class="kpis">${kpi('Support 12 mies.', sup ? sup.n365 : 0, sup && sup.last ? 'ostatni: ' + dpl(sup.last) : 'brak zgłoszeń', 'SUPPORTY', '#0D9488', '#E0F5F3')}
-        ${kpi('Szkolenia gratis 12 mies.', szk ? eur(szk.A + szk.B) : eur(0), szk ? szk.n + ' wpisów' : '', 'SZKOLENIA', '#D97706', '#FEF3E2')}</div></div></div>
+      <div class="card dc"><div class="kpis">
+        <div data-open="support" style="cursor:pointer">${kpi('Support 12 mies.', sup ? sup.n365 : 0, sup && sup.last ? 'ostatni: ' + dpl(sup.last) : 'brak zgłoszeń', 'SUPPORTY', '#0D9488', '#E0F5F3')}</div>
+        <div data-open="szkolenia" style="cursor:pointer">${kpi('Szkolenia gratis 12 mies.', szk ? eur(szk.A + szk.B) : eur(0), szk ? szk.n + ' wpisów' : '', 'SZKOLENIA', '#D97706', '#FEF3E2')}</div>
+        <div data-open="stanpos" style="cursor:pointer">${kpi('Stan posiadania', (DB.stanPos[c.guid] || []).length + (DB.licTecs[c.guid] || []).length, 'licencje bez TECS i z TECS', 'TECSY', '#0D9488', '#E0F5F3')}</div></div></div></div>
     <div class="card dc">${ptitle('users', '#5B6CDB', '#EEF0FC', `Kontakty (${contacts.length})`, '', `<a class="btn" href="${SPU}Contacts/NewForm.aspx" target="_blank" rel="noopener">+ Kontakt</a>`)}
       <input type="search" id="fkSearch" placeholder="Szukaj osoby…" style="width:100%;margin-bottom:8px">
       <div class="dnotes" id="fkContacts">${contacts.length ? contacts.map(k => `<div class="dn" data-kname="${esc(lc(k.name))}" style="cursor:default"><div class="av" style="width:30px;height:30px;flex:0 0 30px;font-size:10.5px">${initials(k.name || k.mail)}</div>
@@ -1339,9 +1597,108 @@ AFTER.karta = () => { const back = () => goBack(() => go('firmy', 'lista'));
   $('#fkNote').onclick = () => noteModal({ firma: c.name, guid: c.guid, osoba: '', tel: '', contact: '', etap: '', etapP: '', opps: '', oppName: '', raw: { IdentyfikatorCompanies: c.guidRaw || '', Opps_ID: '' } });
   document.querySelectorAll('[data-n]').forEach(d => d.onclick = () => { const n = DB.notes.find(z => z.id === +d.dataset.n);
     openModal(`${mHead('note', '#5B6CDB', '#EEF0FC', `${dpl(n.data)}  ·  ${esc(n.osoba || '—')}  ·  ${esc(n.rodzaj)}`, `dodał(a): ${esc(n.creator || '—')}${n.fu ? '  ·  follow-up: ' + dpl(n.fu) : ''}`)}
-      <div class="ntext">${esc(n.text || '')}</div><div class="mfoot">${n.tel ? `<a class="btn" href="tel:${esc(n.tel.replace(/\s/g, ''))}">${svg('phone')} Zadzwoń</a>` : ''}<a class="btn" href="${SPU}Notes/EditForm.aspx?ID=${n.id}" target="_blank" rel="noopener">${svg('ext')} Edytuj w SharePoint</a><span style="flex:1"></span><button class="btn pri" data-close style="height:36px;padding:0 20px">Zamknij</button></div>`, 900); });
+      <div class="ntext">${esc(n.text || '')}</div><div class="mfoot">${n.tel ? `<a class="btn" href="tel:${esc(n.tel.replace(/\s/g, ''))}">${svg('phone')} Zadzwoń</a>` : ''}<a class="btn" href="${SPU}Notes/EditForm.aspx?ID=${n.id}" target="_blank" rel="noopener">${svg('ext')} Edytuj w SharePoint</a><span style="flex:1"></span><button class="btn pri" data-close style="height:36px;padding:0 20px">Zamknij</button></div>`); });
   const sEl = $('#fkSearch'); if (sEl) sEl.oninput = () => { const q = lc(sEl.value); document.querySelectorAll('#fkContacts [data-kname]').forEach(el => el.style.display = !q || el.dataset.kname.includes(q) ? '' : 'none'); };
+  const openers = { support: supportModal, szkolenia: szkoleniaModal, stanpos: stanPosiadaniaModal };
+  document.querySelectorAll('[data-open]').forEach(el => el.onclick = () => openers[el.dataset.open](c));
 };
+/* --- Supporty / Szkolenia / Stan posiadania — okna z karty firmy --- */
+function supportModal(c) {
+  const all = (DB.supList[c.guid] || []).slice().sort((a, b) => (b.data || 0) - (a.data || 0));
+  const st = { osoba: '', creator: '' };
+  const osoby = [...new Set(all.map(s => s.osoba).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
+  const creators = [...new Set(all.map(s => s.creator).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
+  const typCls = t => t === 'Support Day' ? ['#D97706', '#FEF3E2'] : t === 'PreSales' ? ['#5B6CDB', '#EEF0FC'] : ['#2F6FD6', '#E8F0FD'];
+  const rowHtml = s => { const [tc, tb] = typCls(s.typ); return `<div class="splist-item"><div class="top"><b style="flex:1">${esc(s.osoba || '—')}</b><span class="chip" style="color:${tc};background:${tb}">${esc(s.typ)}</span><span class="chip ${s.closed ? 'c-ok' : 'c-red'}">${s.closed ? 'Zamknięty' : 'Otwarty'}</span>
+      <a class="btn" href="${SPU}Support/EditForm.aspx?ID=${s.id}" target="_blank" rel="noopener">Zobacz →</a></div>
+      <div class="meta">${fmt(s.czas)} h  ·  ${esc(s.creator || '—')}  ·  ${dpl(s.data)}</div>
+      ${s.opis ? `<div class="opis">${esc(s.opis)}</div>` : ''}</div>`; };
+  openModal(`${mHead('SUPPORTY', '#0D9488', '#E0F5F3', 'Supporty', `${esc(c.pelna || c.name)} · ${all.length} zgłoszeń`)}
+    <div class="filters" style="border:0;padding:8px 0 0;margin-bottom:0">
+      <select id="spOsoba"><option value="">Osoba</option>${osoby.map(o => `<option ${o === st.osoba ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
+      <select id="spCreator"><option value="">Wykonał</option>${creators.map(o => `<option ${o === st.creator ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>
+    <div class="splist" id="spList" style="max-height:420px;overflow:auto;margin-top:10px"></div>`, 760);
+  const draw = () => { const L = all.filter(s => (!st.osoba || s.osoba === st.osoba) && (!st.creator || s.creator === st.creator));
+    $('#spList').innerHTML = L.length ? L.map(rowHtml).join('') : '<div class="empty" style="padding:20px">Brak zgłoszeń</div>'; };
+  draw();
+  $('#spOsoba').onchange = () => { st.osoba = $('#spOsoba').value; draw(); };
+  $('#spCreator').onchange = () => { st.creator = $('#spCreator').value; draw(); };
+}
+function szkoleniaModal(c) {
+  const all = (DB.szkList[c.guid] || []).slice().sort((a, b) => (a.data || 0) - (b.data || 0));
+  openModal(`${mHead('SZKOLENIA', '#D97706', '#FEF3E2', 'Szkolenia', `${esc(c.pelna || c.name)} · ${all.length} uczestnictw`)}
+    <div class="splist" style="max-height:440px;overflow:auto;margin-top:10px">${all.length ? all.map(s => `<div class="splist-item"><div class="top"><b>${esc(s.nazwa)}</b></div><div class="meta">${dpl(s.data)}  ·  ${esc(s.osoba || '—')}</div></div>`).join('') : '<div class="empty" style="padding:20px">Brak szkoleń dla tej firmy</div>'}</div>`);
+}
+function stanPosiadaniaModal(c) {
+  let left = (DB.stanPos[c.guid] || []).slice();
+  const right0 = DB.licTecs[c.guid] || [];
+  const st = { all: false, adding: false, editing: null, delId: null };
+  const rightShown = () => (st.all ? right0.slice() : right0.filter(l => !l.closed && (!l.end || l.end >= TODAY)))
+    .sort((a, b) => st.all ? (b.end || 0) - (a.end || 0) : (a.end || 0) - (b.end || 0));
+  openModal(`${mHead('TECSY', '#0D9488', '#E0F5F3', 'Stan posiadania', `${esc(c.pelna || c.name)}`)}
+    <div class="spcols">
+      <div class="spcol"><div class="spcol-hdr"><b>Licencje bez TECS</b><span class="sub" id="spLCount"></span></div>
+        <div id="spLeft" class="splist" style="max-height:420px;overflow:auto"></div>
+        <div class="desc" style="margin-top:8px">Dodaj ręcznie albo przenieś licencję z prawej listy strzałką.</div></div>
+      <div class="spsep"></div>
+      <div class="spcol"><div class="spcol-hdr"><b>Licencje z TECS</b><span class="sub" id="spRCount"></span>
+        <label style="margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11px;color:#6B7280"><input type="checkbox" id="spAll"> pokaż wszystkie</label></div>
+        <div id="spRight" class="splist" style="max-height:420px;overflow:auto"></div></div>
+    </div>`, 1040);
+  const addForm = () => { const e = st.editing; return `<div class="spaddform" id="spForm">
+    <label>Nazwa licencji<input type="text" id="spfName" value="${esc(e ? e.nazwa : '')}" style="width:220px"></label>
+    <label>Liczba<input type="number" id="spfQty" min="0" value="${e ? e.liczba : ''}" style="width:80px"></label>
+    <label>Koniec TECS<input type="date" id="spfEnd" value="${e && e.koniec ? ds(e.koniec) : ''}" style="width:150px"></label>
+    <button class="btn pri" id="spfSave" style="height:34px">Zapisz</button>
+    <button class="btn gray" id="spfCancel" style="height:34px">Anuluj</button></div>`; };
+  const rowLeft = l => `<div class="splist-item">
+    <div class="top"><b style="flex:1">${esc(l.nazwa || '—')}</b><span class="chip c-br">${l.liczba || 0} szt.</span>
+      <button class="btn gray" data-ledit="${l.id}" title="Edytuj" style="padding:4px 6px">${svg('edit')}</button>
+      ${ME.staff ? `<button class="btn gray" data-ldel="${l.id}" title="Usuń" style="padding:4px 6px">${svg('x')}</button>` : ''}</div>
+    <div class="meta">${l.koniec ? 'Koniec TECS: ' + dpl(l.koniec) : 'bez daty końca'}</div>
+    ${st.delId === l.id ? `<div class="spdelconfirm">Usunąć tę licencję?<span style="flex:1"></span><button class="btn gray" data-ldelno style="height:28px">Anuluj</button><button class="btn pri" data-ldelyes="${l.id}" style="height:28px;background:#DC2626;border-color:#DC2626">Usuń</button></div>` : ''}</div>`;
+  const rowRight = l => { const days = l.end ? Math.round((l.end - TODAY) / 864e5) : null, col = days == null ? '#6B7280' : days <= 30 ? '#DC2626' : days <= 90 ? '#D97706' : '#16A34A';
+    const pct = days == null ? 0 : Math.max(0, Math.min(1, days / 365));
+    return `<div class="splist-item"><div class="top">
+      <button class="btn gray" data-transfer="${esc(l.prod)}|${l.qty || 0}|${l.end ? ds(l.end) : ''}" title="Przenieś do licencji bez TECS" style="padding:4px 6px">${svg('chevL', '#5B6CDB')}</button>
+      <b style="flex:1">${esc(l.prod || '—')}</b><span class="chip c-br">${l.qty || 0} szt.</span>
+      ${l.tp ? '<span class="chip c-blue">TechPool</span>' : l.demo ? '<span class="chip c-vio">Demo</span>' : ''}</div>
+      <div class="meta" style="color:${col};font-weight:600">${l.end ? dpl(l.end) : 'brak daty'}${days != null ? '  ·  ' + (days < 0 ? 'po terminie' : days + ' dni') : ''}</div>
+      <div class="track"><div style="width:${Math.max(3, pct * 100)}%;background:${col}"></div></div>
+      <div class="meta" style="margin-top:4px">${esc(l.oppName || '')}</div></div>`; };
+  const drawLeft = () => { $('#spLCount').textContent = left.length + ' pozycji';
+    $('#spLeft').innerHTML = (st.adding || st.editing ? addForm() : '<button class="btn pri" id="spAddBtn" style="margin-bottom:10px">+ Dodaj licencję</button>') +
+      (left.length ? left.map(rowLeft).join('') : '<div class="empty" style="padding:16px">Brak licencji bez TECS</div>');
+    bindLeft(); };
+  const drawRight = () => { const L = rightShown(); $('#spRCount').textContent = L.length + ' pozycji';
+    $('#spRight').innerHTML = L.length ? L.map(rowRight).join('') : '<div class="empty" style="padding:16px">Brak licencji z TECS</div>';
+    $('#spRight').querySelectorAll('[data-transfer]').forEach(b => b.onclick = async () => {
+      const [prod, qty, end] = b.dataset.transfer.split('|'); b.disabled = true;
+      try { const f = { IdentyfikatorCompanies: c.guidRaw || c.guid, NazwaLicencji: prod, LiczbaLicencji: +qty || 0 }; if (end) f.KoniecTECS = isoNoon(toD(end + 'T12:00:00'));
+        const res = await createItem('StanPosiadania', f); left.push({ id: res.id, nazwa: prod, liczba: +qty || 0, koniec: end ? toD(end + 'T12:00:00') : null });
+        DB.stanPos[c.guid] = left; toast('Licencja przeniesiona do listy bez TECS', 'ok'); drawLeft();
+      } catch (e) { toast('Błąd zapisu: ' + e.message, 'err'); b.disabled = false; } }); };
+  const bindLeft = () => {
+    if ($('#spAddBtn')) $('#spAddBtn').onclick = () => { st.adding = true; drawLeft(); };
+    if ($('#spForm')) { $('#spfCancel').onclick = () => { st.adding = false; st.editing = null; drawLeft(); };
+      $('#spfSave').onclick = async () => { const nazwa = $('#spfName').value.trim(); if (!nazwa) { toast('Podaj nazwę licencji', 'err'); return; }
+        const qty = +$('#spfQty').value || 0, endV = $('#spfEnd').value, koniec = endV ? toD(endV + 'T12:00:00') : null;
+        const f = { IdentyfikatorCompanies: c.guidRaw || c.guid, NazwaLicencji: nazwa, LiczbaLicencji: qty }; if (koniec) f.KoniecTECS = isoNoon(koniec);
+        $('#spfSave').disabled = true;
+        try {
+          if (st.editing) { await patchItem('StanPosiadania', st.editing.id, f); Object.assign(st.editing, { nazwa, liczba: qty, koniec }); }
+          else { const res = await createItem('StanPosiadania', f); left.push({ id: res.id, nazwa, liczba: qty, koniec }); }
+          DB.stanPos[c.guid] = left; st.adding = false; st.editing = null; toast('Zapisano licencję', 'ok'); drawLeft();
+        } catch (e) { toast('Błąd zapisu: ' + e.message, 'err'); $('#spfSave').disabled = false; } }; }
+    document.querySelectorAll('[data-ledit]').forEach(b => b.onclick = () => { st.editing = left.find(l => l.id === +b.dataset.ledit); st.adding = false; drawLeft(); });
+    document.querySelectorAll('[data-ldel]').forEach(b => b.onclick = () => { st.delId = +b.dataset.ldel; drawLeft(); });
+    document.querySelectorAll('[data-ldelno]').forEach(b => b.onclick = () => { st.delId = null; drawLeft(); });
+    document.querySelectorAll('[data-ldelyes]').forEach(b => b.onclick = async () => { const id = +b.dataset.ldelyes; b.disabled = true;
+      try { await deleteItem('StanPosiadania', id); left = left.filter(l => l.id !== id); DB.stanPos[c.guid] = left; st.delId = null; toast('Licencja usunięta', 'ok'); drawLeft(); }
+      catch (e) { toast('Błąd usuwania: ' + e.message, 'err'); } }); };
+  drawLeft(); drawRight();
+  $('#spAll').onchange = () => { st.all = $('#spAll').checked; drawRight(); };
+}
 
 /* ================= KLIENCI — wykorzystanie TECS ================= */
 function clients() {
@@ -1393,6 +1750,367 @@ VIEWS['demo-konw'] = () => { const D = demos().filter(d => !d.active && !d.plann
   return `<div class="card panel"><div class="kpis">${kpi('Zakończone dema', D.length, '', 'DEMO', '#0D9488', '#E0F5F3')}${kpi('Z kolejną szansą', conv, D.length ? Math.round(conv / D.length * 100) + '% konwersji' : '', 'OPPSY', '#16A34A', '#E6F6EE')}${kpi('Średnia długość demo', fmt(sum(D, d => d.len || 0) / Math.max(1, D.length)) + ' dni', '', 'clock')}</div>
     <div class="grid2"><div>${ptitle('users', '#5B6CDB', '#EEF0FC', 'Konwersja wg opiekuna', '')}${table('dko', [{ h: 'Opiekun', key: 'w' }, { h: 'Dema', key: 'n', num: 1 }, { h: 'Z szansą', key: 'c', num: 1 }, { h: 'Konwersja', key: 'r', num: 1, f: r => `${Math.round(r.r * 100)}% <span class="bar" style="width:${Math.round(r.r * 60)}px;background:#16A34A"></span>` }, { h: 'Śr. dni', key: 'avg', num: 1, f: r => fmt(r.avg) }], by, { k: 1, asc: false })}</div>
     <div>${ptitle('box', '#D97706', '#FEF3E2', 'Konwersja wg produktu', '')}${table('dkp', [{ h: 'Produkt', key: 'p' }, { h: 'Dema', key: 'n', num: 1 }, { h: 'Z szansą', key: 'c', num: 1 }, { h: 'Konwersja', v: r => r.c / r.n, num: 1, f: r => Math.round(r.c / r.n * 100) + '%' }], Object.values(prod), { k: 1, asc: false })}</div></div></div>`; };
+
+/* ================= SUPPORTY (moduł, jak w support_ekran.yaml — Przegląd/Dodaj support, Statystyki, Analiza inżynierów) ================= */
+const MIES_PL = ['Sty','Lut','Mar','Kwi','Maj','Cze','Lip','Sie','Wrz','Paź','Lis','Gru'];
+const SUP_TYPY = ['TECS','PreSales','Support Day'];
+// Kolory kategorii spójne w całym module (jak w support_ekran.yaml: svatTe/svatSd/svatPs/svatSzk)
+const TYP_COLOR = { TECS: '#5B6CDB', 'Support Day': '#0D9488', PreSales: '#C2410C', Szkolenia: '#7C3AED' };
+function addSupportModal() {
+  const comps = DB.comp.filter(c => c.name !== 'MESco').sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+  const st = { typ: 'TECS' };
+  openModal(`${mHead('SUPPORTY', '#0D9488', '#E0F5F3', 'Nowy support', 'Dodaj zgłoszenie')}
+    <div class="fgrid" style="margin-top:0">
+      <label>Firma *<input type="text" id="asFirma" list="asFirmaL" placeholder="Zacznij pisać nazwę firmy…"></label>
+      <datalist id="asFirmaL">${comps.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>
+      <label>Opiekun (inżynier)<input type="text" id="asCreator" list="asCreatorL" value="${esc(ME.name)}"></label>
+      <datalist id="asCreatorL">${DB.staffSupport.map(s => `<option value="${esc(s)}">`).join('')}</datalist>
+      <label>Zgłaszający<input type="text" id="asOsoba" placeholder="osoba po stronie klienta"></label>
+      <label>Data<input type="date" id="asData" value="${ds(TODAY)}"></label>
+      <label>Czas (h)<input type="number" id="asCzas" min="0" step="0.5" style="width:100px"></label></div>
+    <div class="seg" id="asTyp" style="margin-top:10px">${SUP_TYPY.map(t => `<button class="${st.typ === t ? 'on' : ''}" data-v="${t}">${t}</button>`).join('')}</div>
+    <label class="fl" style="margin-top:12px">Opis<textarea id="asOpis" rows="4" placeholder="Opis zgłoszenia"></textarea></label>
+    <div class="mfoot"><span id="asMiss" style="font-size:12.5px"></span><span style="flex:1"></span>
+      <button class="btn gray" data-close style="height:38px;width:110px;justify-content:center">Anuluj</button>
+      <button class="btn pri" id="asSave" style="height:38px;padding:0 20px">Zapisz</button></div>`);
+  document.querySelectorAll('#asTyp button').forEach(b => b.onclick = () => { st.typ = b.dataset.v; document.querySelectorAll('#asTyp button').forEach(x => x.classList.toggle('on', x === b)); });
+  const check = () => { const miss = [], comp = comps.find(c => c.name === $('#asFirma').value.trim()); if (!comp) miss.push('firma'); if (!$('#asCzas').value) miss.push('czas'); if (!$('#asCreator').value.trim()) miss.push('opiekun');
+    $('#asMiss').textContent = miss.length ? 'Uzupełnij: ' + miss.join(', ') : 'Gotowe do zapisu'; $('#asMiss').style.color = miss.length ? '#D97706' : '#16A34A'; $('#asSave').disabled = !!miss.length; return comp; };
+  document.querySelectorAll('#modal input,#modal textarea').forEach(el => el.oninput = check); check();
+  $('#asSave').onclick = async () => {
+    const comp = check(); if (!comp) return;
+    const f = { IdentyfikatorCompanies: comp.guidRaw || comp.guid, Firma: comp.name, Data: isoNoon(toD($('#asData').value + 'T12:00:00') || TODAY),
+      Czas: +$('#asCzas').value || 0, Osoba: $('#asOsoba').value.trim(), Creator: $('#asCreator').value.trim(), Opis: $('#asOpis').value.trim(), Status: false,
+      Dla_sprzeda_x017c_y: st.typ === 'PreSales', SupportDay: st.typ === 'Support Day' };
+    $('#asSave').disabled = true;
+    try {
+      const res = await createItem('Support', f);
+      DB.supAll.push({ id: res.id, guid: lc(comp.guid), firma: comp.name, data: toD(f.Data), dataZakon: null, czas: f.Czas, osoba: f.Osoba, creator: f.Creator, zlecil: '', opis: f.Opis, closed: false,
+        presales: f.Dla_sprzeda_x017c_y, supportDay: f.SupportDay, ticketId: res.id, subject: '', statusTicket: '', typ: st.typ });
+      DB.supList = {}; DB.supAll.forEach(s => { if (s.guid) (DB.supList[s.guid] = DB.supList[s.guid] || []).push(s); });
+      $('#modal').hidden = true; $('#modal').innerHTML = ''; toast('Support zapisany', 'ok'); render();
+    } catch (e) { $('#asSave').disabled = false; toast('Błąd zapisu: ' + e.message, 'err'); }
+  };
+}
+/* --- Przegląd --- */
+VIEWS['sv-przeglad'] = () => {
+  const S = ST.sv;
+  const owners = [...new Set(DB.supAll.map(s => s.creator).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
+  const firmy = [...new Set(DB.supAll.map(s => s.firma).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
+  const inRange = s => (!S.od || !s.data || s.data >= S.od) && (!S.do || !s.data || s.data <= S.do);
+  const L = DB.supAll.filter(s => inRange(s) && (!S.typ || s.typ === S.typ) && (!S.op || s.creator === S.op) && (!S.f || s.firma === S.f) && (S.who !== 'me' || s.creator === ME.name));
+  const open = L.filter(s => !s.closed).sort((a, b) => (b.data || 0) - (a.data || 0));
+  const closed = L.filter(s => s.closed).sort((a, b) => (b.data || 0) - (a.data || 0));
+  const y1ago = addDays(TODAY, -365);
+  const moje12 = sum(DB.supAll.filter(s => s.creator === ME.name && s.data && s.data >= y1ago), s => s.czas);
+  const wszyscy12 = sum(DB.supAll.filter(s => s.data && s.data >= y1ago), s => s.czas);
+  const yStart = new Date(TODAY.getFullYear(), 0, 1), yEnd = new Date(TODAY.getFullYear(), 11, 31);
+  const wszyscyRok = sum(DB.supAll.filter(s => s.data && s.data >= yStart && s.data <= yEnd), s => s.czas);
+  const isR = (o, d) => S.od && S.do && +S.od === +o && +S.do === +d;
+  const quick = [...MIES_PL.map((m, i) => [m, new Date(TODAY.getFullYear(), i, 1), new Date(TODAY.getFullYear(), i + 1, 0)]), ['Cały rok', yStart, yEnd], ['Wszystko', null, null]];
+  const rowHtml = s => { const col = TYP_COLOR[s.typ] || '#6B7280';
+    return `<div class="splist-item"><div class="top"><b style="flex:1">${compLink(s.firma, s.guid)}</b>
+      <span class="chip" style="color:${col};background:${col}1a">${esc(s.typ)}</span><span class="chip ${s.closed ? 'c-ok' : 'c-red'}">${s.closed ? fmt(s.czas) + ' h' : 'Otwarty'}</span>
+      ${s.creator === ME.name ? `<button class="btn gray" data-sdel="${s.id}" title="Usuń" style="padding:4px 6px">${svg('x')}</button>` : ''}</div>
+      <div class="meta">Opiekun: <b style="color:#374151">${esc(s.creator || '—')}</b>${s.osoba ? '  ·  zgłosił ' + esc(s.osoba) : ''}  ·  ${dpl(s.data)}${s.zlecil ? '  ·  zlecił ' + esc(s.zlecil) : ''}</div>
+      ${s.opis ? `<div class="opis">${esc(s.opis)}</div>` : ''}
+      ${S.del === s.id ? `<div class="spdelconfirm">Usunąć to zgłoszenie?<span style="flex:1"></span><button class="btn gray" data-sdelno style="height:28px">Anuluj</button><button class="btn pri" data-sdelyes="${s.id}" style="height:28px;background:#DC2626;border-color:#DC2626">Usuń</button></div>` : ''}</div>`; };
+  return `<div class="card panel">${ptitle('DASHBOARD', '#0D9488', '#E0F5F3', 'Przegląd', `${L.length} zgłoszeń w wybranym zakresie`, `<button class="btn pri" id="svAdd">+ Dodaj support</button>`)}
+    <div class="filters" style="border:0;padding:0;margin-bottom:6px">
+      <div class="seg" id="svTyp">${['', ...SUP_TYPY].map(t => `<button class="${S.typ === t ? 'on' : ''}" data-v="${t}">${t || 'Wszystkie'}</button>`).join('')}</div>
+      <div class="seg" id="svWho"><button class="${S.who === 'all' ? 'on' : ''}" data-v="all">Wszyscy</button><button class="${S.who === 'me' ? 'on' : ''}" data-v="me">Moje</button></div>
+      <select id="svOp"><option value="">Opiekun</option>${owners.map(o => `<option ${o === S.op ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
+      <input type="search" id="svF" list="svFL" placeholder="Firma" value="${esc(S.f)}"><datalist id="svFL">${firmy.map(f => `<option value="${esc(f)}">`).join('')}</datalist>
+      <input type="date" id="svOd" value="${ds(S.od)}"><input type="date" id="svDo" value="${ds(S.do)}">
+      <button class="btn gray" id="svClear">Wyczyść</button></div>
+    <div class="filters" style="border:0;padding:0 0 10px;margin:0">${quick.map(([l, o, d], i) => `<button class="btn ${isR(o, d) ? 'sel' : 'gray'}" data-svq="${i}">${l}</button>`).join('')}</div>
+    <div class="kpis" style="grid-template-columns:repeat(4,1fr)">${kpi('Otwarte', open.length, '', 'clock', '#DC2626', '#FDEAEA')}${kpi('Zamknięte', closed.length, '', 'check', '#16A34A', '#E6F6EE')}
+      ${kpi('Godziny', fmt(sum(L, s => s.czas)), 'h', 'bars', '#5B6CDB', '#EEF0FC')}${kpi('Moje w ' + TODAY.getFullYear(), DB.supAll.filter(s => s.creator === ME.name && s.data && s.data.getFullYear() === TODAY.getFullYear()).length, '', 'users', '#0D9488', '#E0F5F3')}</div>
+    <div class="card" style="background:#F8F9FB;padding:12px;margin-bottom:14px">
+      <div style="display:flex;gap:24px;flex-wrap:wrap;font-size:13px">
+        <div>Moje 12 mies.: <b>${fmt(moje12)} h</b></div><div>Cały zespół 12 mies.: <b>${fmt(wszyscy12)} h</b></div><div>Cały zespół w ${TODAY.getFullYear()}: <b>${fmt(wszyscyRok)} h</b></div></div></div>
+    <div class="grid2" style="grid-template-columns:1fr 1fr">
+      <div><div style="font-weight:600;margin-bottom:8px">Otwarte (${open.length})</div><div class="splist" style="max-height:520px;overflow:auto">${open.length ? open.map(rowHtml).join('') : '<div class="empty">Brak otwartych</div>'}</div></div>
+      <div><div style="font-weight:600;margin-bottom:8px">Zamknięte (${closed.length})</div><div class="splist" style="max-height:520px;overflow:auto">${closed.length ? closed.map(rowHtml).join('') : '<div class="empty">Brak zamkniętych</div>'}</div></div></div></div>`;
+};
+AFTER['sv-przeglad'] = () => {
+  const S = ST.sv;
+  $('#svAdd').onclick = addSupportModal;
+  document.querySelectorAll('#svTyp button').forEach(b => b.onclick = () => { S.typ = b.dataset.v; render(); });
+  document.querySelectorAll('#svWho button').forEach(b => b.onclick = () => { S.who = b.dataset.v; render(); });
+  $('#svOp').onchange = e => { S.op = e.target.value; render(); };
+  $('#svF').onchange = e => { S.f = e.target.value.trim(); render(); };
+  $('#svOd').onchange = e => { S.od = toD(e.target.value + 'T12:00') || S.od; render(); };
+  $('#svDo').onchange = e => { S.do = toD(e.target.value + 'T12:00') || S.do; render(); };
+  $('#svClear').onclick = () => { Object.assign(S, { typ: '', who: 'all', op: '', f: '', od: new Date(TODAY.getFullYear(), 0, 1), do: new Date(TODAY.getFullYear(), 11, 31) }); render(); };
+  const q = [...MIES_PL.map((m, i) => [new Date(TODAY.getFullYear(), i, 1), new Date(TODAY.getFullYear(), i + 1, 0)]), [new Date(TODAY.getFullYear(), 0, 1), new Date(TODAY.getFullYear(), 11, 31)], [null, null]];
+  document.querySelectorAll('[data-svq]').forEach(b => b.onclick = () => { [S.od, S.do] = q[+b.dataset.svq]; render(); });
+  document.querySelectorAll('[data-sdel]').forEach(b => b.onclick = () => { S.del = +b.dataset.sdel; render(); });
+  document.querySelectorAll('[data-sdelno]').forEach(b => b.onclick = () => { S.del = null; render(); });
+  document.querySelectorAll('[data-sdelyes]').forEach(b => b.onclick = async () => { const id = +b.dataset.sdelyes;
+    try { await deleteItem('Support', id); DB.supAll = DB.supAll.filter(s => s.id !== id); DB.supList = {}; DB.supAll.forEach(s => { if (s.guid) (DB.supList[s.guid] = DB.supList[s.guid] || []).push(s); });
+      S.del = null; toast('Zgłoszenie usunięte', 'ok'); render(); } catch (e) { toast('Błąd usuwania: ' + e.message, 'err'); } });
+};
+/* --- Statystyki (Raport supportów) --- */
+VIEWS['sv-statystyki'] = () => { try { return svStatystykiHtml(); } catch (e) { console.error('sv-statystyki render error', e);
+  return `<div class="card panel"><div class="empty" style="color:#DC2626;text-align:left;white-space:pre-wrap">Błąd renderowania widoku „Statystyki”:\n${esc(e.message)}\n\n(szczegóły w konsoli przeglądarki — F12)</div></div>`; } };
+function svStatystykiHtml() {
+  const R = ST.svr;
+  const tabBtns = `<div class="seg" id="svrTab"><button class="${R.tab === 'obc' ? 'on' : ''}" data-v="obc">Obciążenie</button><button class="${R.tab === 'raport' ? 'on' : ''}" data-v="raport">Raport supportów</button></div>`;
+  return `<div class="card panel">${ptitle('bars', '#5B6CDB', '#EEF0FC', 'Statystyki', R.tab === 'obc' ? 'Obciążenie zespołu wsparcia — rok, miesiące, podział wg typu' : 'Raport supportów', tabBtns)}
+    ${R.tab === 'obc' ? svObcHtml() : svRaportHtml()}</div>`;
+}
+/* --- Obciążenie: kalendarz-heatmapa rok × inżynier × miesiąc, jak svt* w support_ekran.yaml --- */
+function obcCellStats(eng, hrEntry, a, b, hol) {
+  const clampB = b > TODAY ? TODAY : b;
+  const cutB = (hrEntry && hrEntry.left && hrEntry.endDate && hrEntry.endDate < clampB) ? hrEntry.endDate : clampB;
+  const sup = DB.supAll.filter(s => s.creator === eng && s.data && s.data >= a && s.data <= b);
+  const te = sum(sup.filter(s => !s.presales && !s.supportDay), s => s.czas);
+  const sd = sum(sup.filter(s => s.supportDay), s => s.czas);
+  const ps = sum(sup.filter(s => s.presales && !s.supportDay), s => s.czas);
+  const trn = DB.szkTrain.filter(t => t.person === eng && t.data >= a && t.data <= b);
+  const szk = sum(trn, t => t.dni * 8 + t.godzPrzyg);
+  const nom = bizDays(a, cutB, hol) * 8;
+  const abs = DB.hrAbs.filter(h => h.person === eng && h.from && h.to && h.from <= cutB && h.to >= a);
+  const wol = sum(abs, w => { const rate = (w.hours > 0 && w.days > 0) ? w.hours / w.days : 8; const from = w.from > a ? w.from : a, to = w.to < cutB ? w.to : cutB; return rate * bizDays(from, to, hol); });
+  return { te, sd, ps, szk, nom, wol };
+}
+function heatCell(st, isTotal) {
+  const avail = Math.max(0, st.nom - st.wol), used = st.te + st.sd + st.ps + st.szk, ratio = avail > 0 ? used / avail : 0;
+  const bg = isTotal ? '#F5F6FE' : avail <= 0 ? '#FAFAFB' : ratio > 1 ? 'rgba(220,38,38,0.10)' : `rgba(91,108,219,${(0.03 + 0.17 * Math.min(1, ratio)).toFixed(3)})`;
+  const row = (lab, v, col) => `<div style="display:flex;justify-content:space-between;gap:4px;font-size:8px;line-height:13px"><span style="color:${col}">${lab}</span><span style="font-weight:600;color:${v ? '#1F2937' : '#C4C8D2'}">${fmt(v)}</span></div>`;
+  const pct = avail > 0 ? Math.round(ratio * 100) : 0;
+  const segs = [[st.te, TYP_COLOR.TECS], [st.sd, TYP_COLOR['Support Day']], [st.ps, TYP_COLOR.PreSales], [st.szk, TYP_COLOR.Szkolenia]];
+  let acc = 0; const bars = segs.map(([v, c]) => { if (v <= 0) return ''; const left = Math.min(1, acc / Math.max(0.01, avail)) * 100, w = Math.min(1, (acc + v) / Math.max(0.01, avail)) * 100 - left; acc += v;
+    return `<div style="position:absolute;left:${left}%;width:${w}%;height:100%;background:${c}"></div>`; }).join('');
+  return `<div style="background:${bg};border-radius:8px;padding:5px 7px;min-width:78px${isTotal ? ';border:1px solid #C7CDF3' : ''}" title="TECS ${fmt(st.te)} h | Support Day ${fmt(st.sd)} h | PreSales ${fmt(st.ps)} h | szkolenia ${fmt(st.szk)} h — dostępne ${fmt(avail)} h">
+    ${row('TECS', st.te, TYP_COLOR.TECS)}${row('S.Day', st.sd, TYP_COLOR['Support Day'])}${row('PreSal.', st.ps, TYP_COLOR.PreSales)}${row('Szkol.', st.szk, TYP_COLOR.Szkolenia)}
+    <div style="font-size:8px;color:${ratio > 1 ? '#DC2626' : '#374151'};font-weight:600;margin-top:2px">${pct}% czasu</div>
+    <div style="position:relative;height:5px;border-radius:3px;background:#E4E7EE;margin-top:3px;overflow:hidden">${bars}${ratio > 1 && avail > 0 ? '<div style="position:absolute;right:0;top:0;width:3px;height:100%;background:#DC2626"></div>' : ''}</div></div>`;
+}
+function svObcHtml() {
+  const T = ST.svt, hol = polishHolidays(T.rok, T.rok);
+  const team = engTeam(T.grupa, T.byli);
+  const rawEng = [...new Set([...DB.staffSupport, ...DB.supAll.map(s => s.creator), ...DB.szkTrain.map(t => t.person)].filter(Boolean))];
+  const teamByName = team && new Map(team.map(t => [t.person, t]));
+  const engs = (team ? rawEng.filter(e => teamByName.has(e)) : rawEng).sort((a, b) => a.localeCompare(b, 'pl'));
+  const windows = [...Array(12).keys()].map(m => ({ m, lab: MIES_PL[m], a: new Date(T.rok, m, 1), b: new Date(T.rok, m + 1, 0) }));
+  windows.push({ m: 12, lab: 'Rok ' + T.rok, a: new Date(T.rok, 0, 1), b: new Date(T.rok, 11, 31) });
+  const rows = engs.map(eng => { const hr = teamByName && teamByName.get(eng);
+    return { eng, dzial: hr ? hr.dzial : '', left: !!(hr && hr.left), endDate: hr ? hr.endDate : null, cells: windows.map(w => obcCellStats(eng, hr, w.a, w.b, hol)) }; });
+  const totalCells = windows.map((w, i) => { const acc = { te: 0, sd: 0, ps: 0, szk: 0, nom: 0, wol: 0 }; rows.forEach(r => { const c = r.cells[i]; acc.te += c.te; acc.sd += c.sd; acc.ps += c.ps; acc.szk += c.szk; acc.nom += c.nom; acc.wol += c.wol; }); return acc; });
+  const grpBtns = [['', 'Wszyscy'], ...DZIALY.map(d => [d, d])];
+  return `<div class="filters" style="border:0;padding:0;margin-bottom:10px">
+      <button class="btn gray" id="svtPrev" style="padding:0 10px">${svg('chevL')}</button><b style="font-size:14px;min-width:46px;text-align:center;display:inline-block">${T.rok}</b><button class="btn gray" id="svtNext" style="padding:0 10px">${svg('chevR')}</button>
+      <div class="seg" id="svtGrupa">${grpBtns.map(([k, l]) => `<button class="${T.grupa === k ? 'on' : ''}" data-v="${k}">${l}</button>`).join('')}</div>
+      <button class="btn ${T.byli ? 'sel' : 'gray'}" id="svtByli" title="Byli pracownicy (Status = tak w HRMain) – czas liczony do DataKoncaPracy">${T.byli ? '✓  ' : ''}Z byłymi pracownikami</button>
+      <span style="font-size:10px;color:#9CA3AF;margin-left:auto;max-width:360px">Każdy miesiąc: godziny TECS, Support Day, PreSales i szkoleń. Procent pokazuje, ile dostępnego czasu zajęła praca (dni robocze bez świąt, minus urlopy i L4).</span></div>
+    ${!team ? `<div class="empty" style="color:#D97706;margin-bottom:10px">Brak listy HRMain — pokazuję wszystkich inżynierów bez podziału na zespoły/byłych pracowników.</div>` : ''}
+    ${!engs.length ? `<div class="empty">Brak inżynierów do pokazania</div>` : `<div style="overflow-x:auto"><table style="border-collapse:separate;border-spacing:5px"><thead><tr><th style="min-width:160px;text-align:left;font-size:10.5px;color:#6B7280;font-weight:600">Inżynier</th>
+      ${windows.map(w => `<th style="font-size:9.5px;color:${w.m === 12 ? '#5B6CDB' : '#6B7280'};font-weight:600">${w.lab}</th>`).join('')}</tr></thead><tbody>
+      ${rows.map(r => `<tr><td style="vertical-align:top;padding-top:4px"><div style="display:flex;gap:8px;align-items:center"><div class="av">${esc(initials(r.eng))}</div>
+        <div><b style="font-size:11.5px">${esc(r.eng)}</b><div style="font-size:10px;color:#6B7280">${esc(r.dzial || '—')}${r.left && r.endDate ? '  ·  do ' + dpl(r.endDate) : ''}</div></div></div></td>
+        ${r.cells.map((c, i) => `<td style="cursor:pointer" data-cell-eng="${esc(r.eng)}" data-cell-a="${ds(windows[i].a)}" data-cell-b="${ds(windows[i].b)}">${heatCell(c, windows[i].m === 12)}</td>`).join('')}</tr>`).join('')}
+      </tbody><tfoot><tr><td style="font-weight:600;font-size:11px;padding-top:10px;border-top:1px solid #EEF0F3">${T.grupa ? 'Dział ' + esc(T.grupa) : 'Zespół — ' + DZIALY.join(', ')}</td>
+        ${totalCells.map(c => `<td style="padding-top:10px;border-top:1px solid #EEF0F3">${heatCell(c, false)}</td>`).join('')}</tr></tfoot></table></div>`}`;
+}
+/* --- Raport supportów (tabela zgłoszeń) --- */
+function svRaportHtml() {
+  const R = ST.svr;
+  const inR = s => (!R.od || !s.data || s.data >= R.od) && (!R.do || !s.data || s.data <= R.do);
+  const base = DB.supAll.filter(inR);
+  const uniq = f => [...new Set(base.map(f).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
+  const L = base.filter(s => (R.status === 'all' || (R.status === 'open' ? !s.closed : s.closed)) && (R.typ === 'all' || (R.typ === 'presales' ? s.presales : !s.presales)) && (!R.op || s.creator === R.op) && (!R.f || s.firma === R.f) && (!R.zlec || s.zlecil === R.zlec));
+  const dni = s => s.data ? Math.round(((s.dataZakon || TODAY) - s.data) / 864e5) : null;
+  const totCzas = sum(L, s => s.czas), dniArr = L.map(dni).filter(d => d != null), totDni = sum(dniArr, d => d);
+  const byCreator = [...new Set(L.map(s => s.creator).filter(Boolean))].map(o => { const x = L.filter(s => s.creator === o); return { creator: o, n: x.length, czas: sum(x, s => s.czas) }; }).sort((a, b) => b.czas - a.czas);
+  const cols = [{ h: 'Firma', key: 'firma', f: s => compLink(s.firma, s.guid) }, { h: 'Tytuł', key: 'subject', f: s => esc(s.subject || (s.opis || '').slice(0, 60) || '—') }, { h: 'Opiekun', key: 'creator' }, { h: 'Zlecił', key: 'zlecil' },
+    { h: 'Otwarty', key: 'data', f: s => dpl(s.data) }, { h: 'Zamknięty', key: 'dataZakon', f: s => s.closed ? dpl(s.dataZakon) : '<span class="chip c-red">otwarty</span>' }, { h: 'Dni', v: dni, num: 1 }, { h: 'Czas', key: 'czas', num: 1, f: s => fmt(s.czas) + ' h' }];
+  const segTyp = [['all','Wszystko'],['tecs','TECS'],['presales','PreSales']];
+  const segStatus = [['all','Wszystko'],['open','Otwarte'],['closed','Zamknięte']];
+  return `<div class="filters" style="border:0;padding:0;margin-bottom:10px">
+      <div class="seg" id="rvStatus">${segStatus.map(([k,l]) => `<button class="${R.status===k?'on':''}" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="seg" id="rvTyp">${segTyp.map(([k,l]) => `<button class="${R.typ===k?'on':''}" data-v="${k}">${l}</button>`).join('')}</div>
+      <select id="rvOp"><option value="">Opiekun</option>${uniq(s => s.creator).map(o => `<option ${o === R.op ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
+      <input type="search" id="rvF" list="rvFL" placeholder="Firma" value="${esc(R.f)}"><datalist id="rvFL">${uniq(s => s.firma).map(f => `<option value="${esc(f)}">`).join('')}</datalist>
+      <select id="rvZlec"><option value="">Zlecił</option>${uniq(s => s.zlecil).map(z => `<option ${z === R.zlec ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select>
+      <input type="date" id="rvOd" value="${ds(R.od)}"><input type="date" id="rvDo" value="${ds(R.do)}"></div>
+    <div class="kpis" style="grid-template-columns:repeat(5,1fr)">${kpi('Liczba supportów', L.length)}${kpi('Czas supportów', fmt(totCzas) + ' h')}${kpi('Średnio na support', fmt(L.length ? totCzas / L.length : 0) + ' h')}
+      ${kpi('Łączny czas otwarcia', fmt(totDni) + ' dni')}${kpi('Średni czas otwarcia', fmt(dniArr.length ? totDni / dniArr.length : 0) + ' dni')}</div>
+    <div class="grid2" style="grid-template-columns:3fr 7fr">
+      <div style="background:#F8F9FB;border-radius:12px;padding:12px"><div style="font-weight:600;margin-bottom:8px">Wg opiekuna</div>
+        <div style="background:#fff;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;margin-bottom:6px;display:flex;justify-content:space-between"><b>Cały zespół</b><b style="color:#5B6CDB">${fmt(totCzas)} h</b></div>
+        ${byCreator.map(o => `<div style="background:#fff;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;margin-bottom:6px;display:flex;justify-content:space-between"><span>${esc(o.creator)} (${o.n})</span><b>${fmt(o.czas)} h</b></div>`).join('') || '<div class="empty">—</div>'}</div>
+      <div>${table('svr', cols, L, { k: 4, asc: false })}</div></div>`;
+}
+AFTER['sv-statystyki'] = () => {
+  const R = ST.svr;
+  document.querySelectorAll('#svrTab button').forEach(b => b.onclick = () => { R.tab = b.dataset.v; render(); });
+  if (R.tab === 'obc') { const T = ST.svt;
+    if ($('#svtPrev')) $('#svtPrev').onclick = () => { T.rok--; render(); };
+    if ($('#svtNext')) $('#svtNext').onclick = () => { T.rok++; render(); };
+    document.querySelectorAll('#svtGrupa button').forEach(b => b.onclick = () => { T.grupa = b.dataset.v; render(); });
+    if ($('#svtByli')) $('#svtByli').onclick = () => { T.byli = !T.byli; render(); };
+    document.querySelectorAll('[data-cell-eng]').forEach(td => td.onclick = () => {
+      R.tab = 'raport'; R.op = td.dataset.cellEng; R.od = toD(td.dataset.cellA + 'T12:00'); R.do = toD(td.dataset.cellB + 'T12:00'); R.status = 'all'; R.typ = 'all'; R.f = ''; R.zlec = ''; render(); });
+    return; }
+  const on = (id, k) => { const el = $('#' + id); if (el) el.onchange = e => { R[k] = e.target.value; render(); }; };
+  document.querySelectorAll('#rvStatus button').forEach(b => b.onclick = () => { R.status = b.dataset.v; render(); });
+  document.querySelectorAll('#rvTyp button').forEach(b => b.onclick = () => { R.typ = b.dataset.v; render(); });
+  [['rvOp','op'],['rvF','f'],['rvZlec','zlec']].forEach(([i, k]) => on(i, k));
+  $('#rvOd').onchange = e => { R.od = toD(e.target.value + 'T12:00') || R.od; render(); };
+  $('#rvDo').onchange = e => { R.do = toD(e.target.value + 'T12:00') || R.do; render(); };
+};
+/* --- Analiza inżynierów --- */
+// Rodzaj (svAnTyp jak w yaml): all | tecs | sd | presales | szk — "szk" wyklucza supporty, liczy tylko szkolenia
+const anMatch = (s, typ) => typ === 'all' ? true : typ === 'tecs' ? (!s.presales && !s.supportDay) : typ === 'sd' ? s.supportDay : typ === 'presales' ? (s.presales && !s.supportDay) : false;
+// Zespoły (HRMain.Dzial: MES/CFD/EM/OP/MESex) + przełącznik "z byłymi pracownikami" — jak w support_ekran.yaml (colHRM/colAnZesp).
+// Zwraca null, gdy HRMain jest puste/niewczytane (brak ograniczenia zespołowego — pokaż wszystkich, żeby brak tej listy nie chował realnych danych).
+const DZIALY = ['MES', 'CFD', 'EM', 'OP', 'MESex'];
+function engTeam(grupa, byli) {
+  if (!DB.hrMain.length) return null;
+  return DB.hrMain.filter(h => (!h.left || byli) && (!grupa || h.dzial === grupa));
+}
+function engineerStats(eng, od, doo, hol, typ, hrEntry) {
+  const clampTo = doo > TODAY ? TODAY : doo;
+  const nomTo = (hrEntry && hrEntry.left && hrEntry.endDate && hrEntry.endDate < clampTo) ? hrEntry.endDate : clampTo;
+  const base = typ === 'szk' ? [] : DB.supAll.filter(s => s.creator === eng && s.data && s.data >= od && s.data <= doo && anMatch(s, typ));
+  const te = sum(base.filter(s => !s.presales && !s.supportDay), s => s.czas);
+  const sd = sum(base.filter(s => s.supportDay), s => s.czas);
+  const ps = sum(base.filter(s => s.presales && !s.supportDay), s => s.czas);
+  const closedWithEnd = base.filter(s => s.closed && s.dataZakon);
+  const srDni = closedWithEnd.length ? sum(closedWithEnd, s => Math.round((s.dataZakon - s.data) / 864e5)) / closedWithEnd.length : null;
+  const abs = DB.hrAbs.filter(a => a.person === eng && a.from && a.to && a.from <= clampTo && a.to >= od);
+  const wol = sum(abs, a => { const rate = (a.hours > 0 && a.days > 0) ? a.hours / a.days : 8; const from = a.from > od ? a.from : od, to = a.to < clampTo ? a.to : clampTo; return rate * bizDays(from, to, hol); });
+  const trnAll = DB.szkTrain.filter(t => t.person === eng && t.data >= od && t.data <= clampTo);
+  const szkOk = !(typ === 'tecs' || typ === 'sd' || typ === 'presales');
+  return { eng, n: base.length, otw: base.filter(s => !s.closed).length, godz: sum(base, s => s.czas), te, sd, ps, srDni, firm: new Set(base.map(s => s.guid).filter(Boolean)).size,
+    nom: bizDays(od, nomTo, hol) * 8, wol, szkH: szkOk ? sum(trnAll, t => t.dni * 8 + t.godzPrzyg) : 0, szkN: trnAll.length };
+}
+function anTrendChart(trend) {
+  if (!trend.length) return '<div class="empty">Brak danych</div>';
+  const W = Math.max(560, trend.length * 58), H = 190, pt = 10, pb = 32, ih = H - pt - pb;
+  const cellW = W / trend.length, bw = Math.min(34, cellW * 0.6), cw = Math.min(22, bw - 6);
+  const maxV = Math.max(1, ...trend.map(t => Math.max(t.nom - t.wol, t.te + t.sd + t.ps + t.szk)));
+  const y = v => pt + ih - Math.max(0, v) / maxV * ih;
+  let g = '';
+  trend.forEach((t, i) => {
+    const cx = (i + .5) * cellW, x = cx - bw / 2, avail = Math.max(0, t.nom - t.wol);
+    g += `<rect x="${x}" y="${y(avail)}" width="${bw}" height="${Math.max(0, ih - (y(avail) - pt))}" rx="4" fill="#E4E7EE"/>`;
+    const segs = [['te', TYP_COLOR.TECS], ['sd', TYP_COLOR['Support Day']], ['ps', TYP_COLOR.PreSales], ['szk', TYP_COLOR.Szkolenia]];
+    let acc = 0;
+    segs.forEach(([k, col]) => { const v = t[k]; if (v > 0) { const y0 = y(acc), y1 = y(acc + v); g += `<rect x="${cx - cw / 2}" y="${y1}" width="${cw}" height="${Math.max(0, y0 - y1)}" fill="${col}"/>`; acc += v; } });
+    const pct = avail > 0 ? Math.round((t.te + t.sd + t.ps + t.szk) / avail * 100) : null;
+    if (pct != null) g += `<text x="${cx}" y="${Math.min(y(avail), y(acc)) - 6}" text-anchor="middle" style="font-size:9px;font-weight:600;fill:${pct > 100 ? '#DC2626' : '#374151'}">${pct}%</text>`;
+    g += `<text x="${cx}" y="${H - pb + 14}" text-anchor="middle" style="font-size:9px;fill:#6B7280">${esc(t.lab)}</text>`;
+    g += `<rect class="anhit" data-i="${i}" x="${cx - cellW / 2}" y="${pt}" width="${cellW}" height="${ih}" fill="transparent" style="cursor:pointer"/>`;
+  });
+  setTimeout(() => document.querySelectorAll('.anhit').forEach(r => { const t = trend[+r.dataset.i];
+    r.onmousemove = e => showTip(e, `<b>${esc(t.lab)}</b><div class="r"><span>TECS</span><span>${fmt(t.te)} h</span></div><div class="r"><span>Support Day</span><span>${fmt(t.sd)} h</span></div><div class="r"><span>PreSales</span><span>${fmt(t.ps)} h</span></div><div class="r"><span>Szkolenia</span><span>${fmt(t.szk)} h</span></div><div class="r" style="border-top:1px solid #E5E7EB;margin-top:3px;padding-top:3px"><span>Dostępne</span><span>${fmt(Math.max(0, t.nom - t.wol))} h</span></div>`);
+    r.onmouseleave = hideTip; }), 0);
+  return `<div style="overflow-x:auto"><svg width="${W}" height="${H}" role="img" aria-label="Godziny w miesiącach">${g}</svg></div>`;
+}
+const barListRow = (label, value, maxValue, color) => `<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:11.5px"><b style="color:#1F2937" title="${esc(label)}">${esc(label)}</b><span>${fmt(value)} h</span></div>
+  <div style="height:5px;border-radius:3px;background:#E5E7EB;margin-top:4px;overflow:hidden"><div style="height:100%;border-radius:3px;background:${color};width:${Math.max(2, Math.min(100, value / Math.max(1, maxValue) * 100))}%"></div></div></div>`;
+VIEWS['sv-inzynierowie'] = () => { try { return svInzHtml(); } catch (e) { console.error('sv-inzynierowie render error', e);
+  return `<div class="card panel"><div class="empty" style="color:#DC2626;text-align:left;white-space:pre-wrap">Błąd renderowania widoku „Analiza inżynierów”:\n${esc(e.message)}\n\n(szczegóły w konsoli przeglądarki — F12)</div></div>`; } };
+function svInzHtml() {
+  const I_ = ST.svi, clampTo = I_.do > TODAY ? TODAY : I_.do, hol = polishHolidays(I_.od.getFullYear(), clampTo.getFullYear());
+  // Zespół (HRMain.Dzial) + "z byłymi pracownikami" — jak svAnGrupa/svByli w support_ekran.yaml. team=null gdy HRMain puste (brak ograniczenia).
+  const team = engTeam(I_.grupa, I_.byli);
+  const teamByName = team ? new Map(team.map(t => [t.person, t])) : null;
+  // Lista inżynierów = suma MEScoStaff.SupportName oraz wszystkich realnych wartości Support.Creator/Szkolenia.Prowadz_x0105_cy1
+  // (nie tylko MEScoStaff) — tak, by niedopasowanie nazw między listami nie ukrywało realnych danych — zawężona do zespołu, gdy HRMain jest dostępne.
+  const rawEng = [...new Set([...DB.staffSupport, ...DB.supAll.map(s => s.creator), ...DB.szkTrain.map(t => t.person)].filter(Boolean))];
+  const allEng = (team ? rawEng.filter(e => teamByName.has(e)) : rawEng).sort((a, b) => a.localeCompare(b, 'pl'));
+  const engList = I_.inz ? [I_.inz] : allEng;
+  const rank = engList.map(e => engineerStats(e, I_.od, I_.do, hol, I_.typ, teamByName && teamByName.get(e))).filter(r => r.n || r.szkH)
+    .sort((a, b) => I_.sort === 'Dni' ? (a.srDni ?? 1e9) - (b.srDni ?? 1e9) : I_.sort === 'Ile' ? (I_.typ === 'szk' ? b.szkN - a.szkN : b.n - a.n) : (b.godz + b.szkH) - (a.godz + a.szkH));
+  const engSet = new Set(rank.map(r => r.eng));
+  const teamCard = { godz: sum(rank, r => r.godz + r.szkH), n: rank.length,
+    sub: `${allEng.length} ${allEng.length === 1 ? 'osoba' : 'osób'}  ·  ${team ? (I_.grupa ? 'dział ' + I_.grupa : 'działy ' + DZIALY.join(', ')) : 'wszystkie zespoły'}` };
+  const base = I_.typ === 'szk' ? [] : DB.supAll.filter(s => s.data && s.data >= I_.od && s.data <= I_.do && anMatch(s, I_.typ) && (I_.inz ? s.creator === I_.inz : engSet.has(s.creator)));
+  const months = (() => { const r = []; let y = I_.od.getFullYear(), m = I_.od.getMonth(); const eY = I_.do.getFullYear(), eM = I_.do.getMonth();
+    while (y < eY || (y === eY && m <= eM)) { r.push({ y, m }); m++; if (m > 11) { m = 0; y++; } } return r; })();
+  const szkBase = DB.szkTrain.filter(t => t.data >= I_.od && t.data <= clampTo && (I_.inz ? t.person === I_.inz : engSet.has(t.person)));
+  const absBase = DB.hrAbs.filter(a => a.from && a.to && a.to >= I_.od && a.from <= clampTo && (I_.inz ? a.person === I_.inz : engSet.has(a.person)));
+  const trend = months.map(({ y, m }) => {
+    const mStart = new Date(y, m, 1), mEnd = new Date(y, m + 1, 0);
+    const x = base.filter(s => s.data.getFullYear() === y && s.data.getMonth() === m);
+    const ovS = mStart < I_.od ? I_.od : mStart, ovE = mEnd > clampTo ? clampTo : mEnd;
+    const szkM = I_.typ === 'szk' || !(I_.typ === 'tecs' || I_.typ === 'sd' || I_.typ === 'presales') ? szkBase.filter(t => t.data >= mStart && t.data <= mEnd) : [];
+    const wolM = sum(absBase, a => { const from = a.from > ovS ? a.from : ovS, to = a.to < ovE ? a.to : ovE; if (from > to) return 0; const rate = (a.hours > 0 && a.days > 0) ? a.hours / a.days : 8; return rate * bizDays(from, to, hol); });
+    return { ord: y * 12 + m, lab: MIES_PL[m] + ' ' + y, n: x.length, te: sum(x.filter(s => !s.presales && !s.supportDay), s => s.czas), sd: sum(x.filter(s => s.supportDay), s => s.czas),
+      ps: sum(x.filter(s => s.presales && !s.supportDay), s => s.czas), szk: sum(szkM, t => t.dni * 8 + t.godzPrzyg), wol: wolM, nom: bizDays(ovS, ovE, hol) * 8 * (I_.inz ? 1 : Math.max(1, rank.length)) };
+  });
+  const byFirma = I_.typ === 'szk'
+    ? [...new Set(szkBase.map(t => t.firma).filter(Boolean))].map(f => ({ f, godz: sum(szkBase.filter(t => t.firma === f), t => t.dni * 8 + t.godzPrzyg) })).sort((a, b) => b.godz - a.godz).slice(0, 6)
+    : [...new Set(base.map(s => s.firma).filter(Boolean))].map(f => ({ f, godz: sum(base.filter(s => s.firma === f), s => s.czas) })).sort((a, b) => b.godz - a.godz).slice(0, 6);
+  const ps = base.filter(s => s.presales);
+  const byZlec = I_.typ === 'szk'
+    ? [...new Set(szkBase.map(t => t.nazwa).filter(Boolean))].map(z => ({ z, n: szkBase.filter(t => t.nazwa === z).length, godz: sum(szkBase.filter(t => t.nazwa === z), t => t.dni * 8 + t.godzPrzyg) })).sort((a, b) => b.n - a.n).slice(0, 6)
+    : [...new Set(ps.map(s => s.zlecil).filter(Boolean))].map(z => ({ z, n: ps.filter(s => s.zlecil === z).length, godz: sum(ps.filter(s => s.zlecil === z), s => s.czas) })).sort((a, b) => b.n - a.n).slice(0, 6);
+  const usedTot = sum(rank, r => r.te + r.sd + r.ps + r.szkH), availTot = sum(rank, r => Math.max(0, r.nom - r.wol));
+  const isR = (o, d) => +I_.od === +o && +I_.do === +d;
+  const quick = [['Ten rok', new Date(TODAY.getFullYear(), 0, 1), TODAY], ['Poprz. rok', new Date(TODAY.getFullYear() - 1, 0, 1), new Date(TODAY.getFullYear() - 1, 11, 31)], ['Ost. 3 mies.', new Date(TODAY.getFullYear(), TODAY.getMonth() - 3, 1), TODAY], ['Ost. 12 mies.', addDays(TODAY, -365), TODAY]];
+  const typBtns = [['all','Wszystko'],['tecs','TECS'],['sd','Support Day'],['presales','PreSales'],['szk','Szkolenia']];
+  const sortBtns = [['Godz','Godziny'],['Ile','Liczba'],['Dni','Dni']];
+  const rankRow = r => { const avail = Math.max(0.01, r.nom - r.wol);
+    const segs = [[r.te, TYP_COLOR.TECS], [r.sd, TYP_COLOR['Support Day']], [r.ps, TYP_COLOR.PreSales], [r.szkH, TYP_COLOR.Szkolenia]];
+    let acc = 0; const bars = segs.map(([v, col]) => { if (v <= 0) return ''; const left = Math.min(1, acc / avail) * 100, w = Math.min(1, (acc + v) / avail) * 100 - left; acc += v;
+      return `<div style="position:absolute;left:${left}%;width:${w}%;height:100%;background:${col}"></div>`; }).join('');
+    const sub = I_.typ === 'szk' ? `${r.szkN} szkoleń  ·  wolne ${fmt(r.wol)} h` : `${r.n} supp.  ·  szkol. ${fmt(r.szkH)} h  ·  wolne ${fmt(r.wol)} h`;
+    return `<div class="splist-item" data-eng="${esc(r.eng)}" style="cursor:pointer;display:flex;gap:12px;align-items:center;${I_.inz === r.eng ? 'border-color:#5B6CDB;background:#F5F6FE' : ''}">
+      <div class="av">${esc(initials(r.eng))}</div>
+      <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b style="font-size:12.5px">${esc(r.eng)}</b><b style="color:#5B6CDB">${fmt(r.godz + r.szkH)} h</b></div>
+        <div style="font-size:11px;color:#6B7280">${esc(sub)}</div>
+        <div style="position:relative;height:6px;border-radius:3px;background:#E4E7EE;margin-top:6px;overflow:hidden">${bars}</div></div></div>`; };
+  return `<div class="card panel">${ptitle('users', '#7C3AED', '#F1EAFE', 'Analiza inżynierów', `${dpl(I_.od)} – ${dpl(I_.do)} · obciążenie względem godzin nominalnych`)}
+    <div class="filters" style="border:0;padding:0;margin-bottom:10px">
+      <div class="seg" id="viTyp">${typBtns.map(([k, l]) => `<button class="${I_.typ === k ? 'on' : ''}" data-v="${k}">${l}</button>`).join('')}</div>
+      <select id="viInz"><option value="">Wszyscy inżynierowie${allEng.length ? '' : ' (brak listy MEScoStaff — patrz niżej)'}</option>${allEng.map(e => `<option ${e === I_.inz ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select>
+      <input type="date" id="viOd" value="${ds(I_.od)}"><input type="date" id="viDo" value="${ds(I_.do)}">
+      ${quick.map(([l, o, d], i) => `<button class="btn ${isR(o, d) ? 'sel' : 'gray'}" data-viq="${i}">${l}</button>`).join('')}
+      ${I_.inz ? `<span class="chip c-br" id="viClearEng" style="cursor:pointer">${esc(I_.inz)} ✕</span>` : ''}</div>
+    <div class="filters" style="border:0;padding:0;margin-bottom:10px">
+      <div class="seg" id="viGrupa"><button class="${!I_.grupa ? 'on' : ''}" data-v="">Cały zespół</button>${DZIALY.map(d => `<button class="${I_.grupa === d ? 'on' : ''}" data-v="${d}">${d}</button>`).join('')}</div>
+      <button class="btn ${I_.byli ? 'sel' : 'gray'}" id="viByli" title="Byli pracownicy (Status = tak w HRMain) – czas liczony do DataKoncaPracy">${I_.byli ? '✓  ' : ''}Z byłymi pracownikami</button>
+      ${!team ? '<span class="chip c-amb">brak listy HRMain — podział na zespoły niedostępny</span>' : ''}</div>
+    ${!allEng.length ? `<div class="empty" style="color:#D97706;margin-bottom:10px">Brak jakichkolwiek inżynierów — ani w MEScoStaff.SupportName, ani w Support.Creator, ani w Szkolenia.Prowadz_x0105_cy1. Sprawdź, czy listy Support/MEScoStaff w ogóle mają dane i czy nazwy pól w F pasują do SharePoint.</div>` : ''}
+    <div class="kpis" style="grid-template-columns:repeat(4,1fr)">${kpi('Inżynierowie z aktywnością', rank.length)}${kpi(I_.typ === 'szk' ? 'Godziny szkoleń razem' : 'Godziny supportu razem', fmt(usedTot) + ' h')}
+      ${kpi('Nominalne h (1 inż.)', fmt(bizDays(I_.od, clampTo, hol) * 8) + ' h')}${kpi('Wykorzystanie', availTot ? Math.round(usedTot / availTot * 100) + '%' : '—')}</div>
+    <div class="grid2" style="grid-template-columns:5fr 5fr">
+      <div><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div style="font-weight:600">Ranking inżynierów</div>
+        <div class="seg" id="viSort">${sortBtns.map(([k, l]) => `<button class="${I_.sort === k ? 'on' : ''}" data-v="${k}">${l}</button>`).join('')}</div></div>
+        <div class="splist-item" data-eng="" style="cursor:pointer;display:flex;gap:12px;align-items:center;margin-bottom:10px;${!I_.inz ? 'border-color:#5B6CDB;background:#F5F6FE' : ''}">
+          <div class="av">${svg('users', '#5B6CDB')}</div>
+          <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b style="font-size:12.5px">${I_.grupa ? 'Dział ' + esc(I_.grupa) : 'Cały zespół'}</b><b style="color:#5B6CDB">${fmt(teamCard.godz)} h</b></div>
+            <div style="font-size:11px;color:#6B7280">${esc(teamCard.sub)}</div></div></div>
+        <div class="splist" style="max-height:420px;overflow:auto">${rank.length ? rank.map(rankRow).join('') : '<div class="empty">Brak aktywności w wybranym zakresie</div>'}</div></div>
+      <div><div style="font-weight:600;margin-bottom:8px">Godziny w miesiącach</div>
+        <div style="font-size:10.5px;color:#9CA3AF;margin-bottom:4px">${[['TECS',TYP_COLOR.TECS],['Support Day',TYP_COLOR['Support Day']],['PreSales',TYP_COLOR.PreSales],['Szkolenia',TYP_COLOR.Szkolenia]].map(([l,c]) => `<span style="margin-right:10px"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${c};margin-right:4px"></span>${l}</span>`).join('')}<span>▢ dostępne h</span></div>
+        ${anTrendChart(trend)}</div></div>
+    <div class="grid2" style="margin-top:16px">
+      <div class="card" style="background:#F8F9FB;padding:12px"><div style="font-weight:600;margin-bottom:10px">${I_.typ === 'szk' ? 'Top firmy (szkolenia)' : 'Top firmy wg godzin'}</div>
+        ${byFirma.length ? byFirma.map(r => barListRow(r.f, r.godz, byFirma[0].godz, '#5B6CDB')).join('') : '<div class="empty">Brak danych</div>'}</div>
+      <div class="card" style="background:#F8F9FB;padding:12px"><div style="font-weight:600;margin-bottom:10px">${I_.typ === 'szk' ? 'Najczęstsze szkolenia' : 'Kto zleca PreSales'}</div>
+        ${byZlec.length ? byZlec.map(r => `<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:11.5px"><b title="${esc(r.z)}">${esc(r.z)}</b><span>${r.n}×  ·  ${fmt(r.godz)} h</span></div>
+          <div style="height:5px;border-radius:3px;background:#E5E7EB;margin-top:4px;overflow:hidden"><div style="height:100%;border-radius:3px;background:#7C3AED;width:${Math.max(2, Math.min(100, r.n / Math.max(1, byZlec[0].n) * 100))}%"></div></div></div>`).join('') : `<div class="empty">${I_.typ === 'szk' ? 'Brak danych szkoleń' : 'Brak danych PreSales'}</div>`}</div></div></div>`;
+}
+AFTER['sv-inzynierowie'] = () => {
+  const I_ = ST.svi;
+  document.querySelectorAll('#viTyp button').forEach(b => b.onclick = () => { I_.typ = b.dataset.v; render(); });
+  document.querySelectorAll('#viSort button').forEach(b => b.onclick = () => { I_.sort = b.dataset.v; render(); });
+  document.querySelectorAll('#viGrupa button').forEach(b => b.onclick = () => { I_.grupa = b.dataset.v; I_.inz = ''; render(); });
+  if ($('#viByli')) $('#viByli').onclick = () => { I_.byli = !I_.byli; render(); };
+  if ($('#viInz')) $('#viInz').onchange = e => { I_.inz = e.target.value; render(); };
+  $('#viOd').onchange = e => { I_.od = toD(e.target.value + 'T12:00') || I_.od; render(); };
+  $('#viDo').onchange = e => { I_.do = toD(e.target.value + 'T12:00') || I_.do; render(); };
+  const q = [[new Date(TODAY.getFullYear(), 0, 1), TODAY], [new Date(TODAY.getFullYear() - 1, 0, 1), new Date(TODAY.getFullYear() - 1, 11, 31)], [new Date(TODAY.getFullYear(), TODAY.getMonth() - 3, 1), TODAY], [addDays(TODAY, -365), TODAY]];
+  document.querySelectorAll('[data-viq]').forEach(b => b.onclick = () => { [I_.od, I_.do] = q[+b.dataset.viq]; render(); });
+  if ($('#viClearEng')) $('#viClearEng').onclick = () => { I_.inz = ''; render(); };
+  document.querySelectorAll('[data-eng]').forEach(b => b.onclick = () => { I_.inz = I_.inz === b.dataset.eng ? '' : b.dataset.eng; render(); });
+};
 
 /* ================= start ================= */
 function clock() { const d = new Date(); $('#uClock').textContent = d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) + '  ·  ' + d.toLocaleDateString('pl-PL', { weekday: 'short', day: 'numeric', month: 'short' }); }
