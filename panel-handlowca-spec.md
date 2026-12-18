@@ -254,6 +254,37 @@ Propozycja dla tego projektu: lista SharePoint `PanelHandlowca` (kolumny: `UserI
 
 ---
 
-## 12. Poza zakresem
+## 12. Prasówka — zbieranie i wyświetlanie (zaktualizowane 2026-12-18)
+
+Status: **wdrożone i przetestowane na żywo** (patrz `app.js` zakładka Dashboard → „Moi klienci", oraz `tools/prasowka/`).
+
+### 12.1 Dane klientów (`Panel/klienci.json`)
+Generowane przez samą apkę: przycisk **„Odśwież listę klientów (do prasówki)"** w „Moi klienci", dostępny dla każdego handlowca (`ME.staff`). Zapisuje pełną, globalną listę aktywnych klientów firmy (nie tylko klientów klikającego) do biblioteki dokumentów `Dokumenty` witryny `CRMSystemPOC`, folder `Panel/` — przez istniejący już scope MSAL `Sites.ReadWrite.All` (bez zmian w Entra, bez nowych uprawnień). Format i reguła „aktywny klient" — patrz `prasowka-format.md`.
+
+### 12.2 Format plików
+Pełny opis pól (`newsy`, `rekrutacje`, `watekDoRozmowy`, klucz = GUID firmy) w osobnym pliku `prasowka-format.md`, żeby nie dublować go tutaj.
+
+### 12.3 Wyświetlanie w apce
+Kolumna **Prasówka** w „Moi klienci" czyta `Panel/prasowka.json` przez Graph (ten sam scope). Brak pliku → „Prasówka jeszcze nie zebrana.” Brak wpisu dla firmy → „Brak świeżych informacji w publicznych źródłach.” Dopisek „starsza informacja” dla newsów sprzed 2026-01-01. Blok „Z LinkedIn” pominięty (12.5).
+
+### 12.4 Zbieranie (research)
+
+**Wariant podstawowy — zaplanowane zadanie Claude w chmurze przez konektor Microsoft 365.** Konektor jest podłączony w organizacji claude.ai (zgoda admina Entra, konto `mnowakowski@mesco.com.pl`), z uprawnieniami Graph delegowanymi `Files.ReadWrite.All` (odczyt/zapis plików bibliotek SharePoint/OneDrive) i `Sites.Read.All`. Narzędzia konektora działają **tylko na plikach** (nie na elementach list SharePoint): `read_resource`, `sharepoint_upload_file`, `sharepoint_update_file` (z `ifVersion` — nie nadpisuje pliku zmienionego w międzyczasie), `sharepoint_search`, `copy`, `move`, `rename`, `delete`, `create_folder`. Działa wyłącznie w claude.ai (rozmowy, zaplanowane zadania, artifacty przez `claude.use("mcp")`) — **nie w `mesco-crm-web` na GitHub Pages**, która dalej używa tylko MSAL/Graph jak dotąd.
+
+Identyfikatory witryny `CRMSystemPOC` (do skonfigurowania zaplanowanego zadania w Claude):
+- Site ID: `mescocompl.sharepoint.com,3e719546-466d-4f0c-9082-021126b9ae51,68fc530a-07f6-44b9-a675-b10835032a59`
+- Biblioteka dokumentów `Dokumenty` (domyślna, ta sama co używa apka): driveId `b!RpVxPm1GDE-QggIRJrmuUQpT_Gj2B7lEpnWxCDUDKln_uvyTnGAETIqulCU6mI1H`
+- Folder `Panel/` już istnieje (utworzony automatycznie przy pierwszym zapisie z poziomu `tools/prasowka/panel_sync.py`).
+
+Zaplanowane zadanie zakłada i uruchamia Mateusz bezpośrednio w Claude — **nie jest to kod tej aplikacji**.
+
+**Wariant zapasowy — lokalnie, ręcznie, per handlowiec.** `tools/prasowka/panel_sync.py` (device code flow, ten sam client ID co webowy CRM `7277cae3-…`, wymaga jednorazowo „Allow public client flows" = Enabled w Entra — już włączone). Każdy handlowiec może odpalić to u siebie, swoim kontem M365 i swoim kontem Claude, i poprosić swojego Claude o research dla swoich klientów (filtr po `opiekun`). `push` scala po GUID-zie firmy z tym, co już jest w SharePoincie — nie nadpisuje cudzej pracy. **Przetestowane na żywo**: pull 56 firm, push + ponowny push (scalenie bez duplikatów), research i zapis dla 5 przykładowych firm (MARANI, Izomax, Nidec — z realnymi źródłami; PMI, Plasticon — bez potwierdzonych danych, świadomie puste).
+
+### 12.5 Poza zakresem (na razie)
+Blok „Z LinkedIn” w prasówce — pomijamy.
+
+---
+
+## 13. Poza zakresem
 
 Panel zawiera kod widoków, które są wyłączone i niedostępne z interfejsu: ranking performance ze scoringiem i profilami (Hunter / Farmer / Key Account / Edukacja), heatmapa realizacji celów, analiza leady → szanse z rozbieżnościami, pełny moduł TechPool z oceną A–D, TOP 10 klientów z odświeżaniem z LinkedIn, agenda 1:1, historia zmian. **Nie wdrażaj ich na podstawie tego pliku.** Jeśli użytkownik będzie ich chciał, dostarczy osobną specyfikację.
