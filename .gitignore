@@ -4,3 +4,7 @@ CRMWebEkrany/
 .DS_Store
 README.md
 CLAUDE.md
+tools/prasowka/.venv/
+tools/prasowka/.token_cache.json
+tools/prasowka/*.json
+!tools/prasowka/example-prasowka.json

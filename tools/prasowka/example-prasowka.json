@@ -1,0 +1,27 @@
+{
+  "00000000-0000-0000-0000-000000000001": {
+    "newsy": [
+      {
+        "data": "2026-12-10",
+        "zrodlo": "Rzeczpospolita",
+        "tytul": "Firma Testowa Alfa rozbudowuje fabrykę (TEST)",
+        "link": "https://example.com/news-alfa",
+        "streszczenie": "Zmyślone dane testowe: inwestycja 20 mln zł w nową halę produkcyjną."
+      },
+      {
+        "data": "2025-03-01",
+        "zrodlo": "Puls Biznesu",
+        "tytul": "Starszy news testowy (TEST)",
+        "link": "",
+        "streszczenie": "Powinien dostać automatyczny dopisek „starsza informacja” (data sprzed 2026-01-01)."
+      }
+    ],
+    "rekrutacje": ["Inżynier CAE (TEST)", "Konstruktor mechanik (TEST)"],
+    "watekDoRozmowy": "TEST: zapytaj o plany rozbudowy linii produkcyjnej."
+  },
+  "00000000-0000-0000-0000-000000000002": {
+    "newsy": [],
+    "rekrutacje": [],
+    "watekDoRozmowy": ""
+  }
+}
