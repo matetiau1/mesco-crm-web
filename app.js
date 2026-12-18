@@ -128,6 +128,16 @@ async function deleteItem(list, id) {
   if (MOCK) { const arr = MOCK.lists[list]; const i = arr.findIndex(x => x.id === id); if (i >= 0) arr.splice(i, 1); return; }
   await gfetch(`/sites/${SITE}/lists/${LIST[list]}/items/${id}`, { method: 'DELETE' });
 }
+// pliki w domyślnej bibliotece dokumentów witryny (np. Panel/klienci.json, Panel/prasowka.json)
+async function getGraphFile(path) {
+  if (MOCK) return (MOCK.files && path in MOCK.files) ? MOCK.files[path] : null;
+  try { return await gfetch(`/sites/${SITE}/drive/root:/${path}:/content`); }
+  catch (e) { if (/^Graph 404/.test(e.message)) return null; throw e; }
+}
+async function putGraphFile(path, obj) {
+  if (MOCK) { MOCK.files = MOCK.files || {}; MOCK.files[path] = obj; return; }
+  await gfetch(`/sites/${SITE}/drive/root:/${path}:/content`, { method: 'PUT', body: JSON.stringify(obj) });
+}
 const isoNoon = d => d ? new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12).toISOString() : null;
 
 /* ================= dane ================= */
@@ -196,7 +206,7 @@ function build(R, users) {
   DB.comp = R.Companies.map(c => ({
     id: c.id, guid: lc(c.CompaniesGUID), guidRaw: c.CompaniesGUID || '', name: (c.Nazwa || c.Pe_x0142_nanazwa || '').trim() || '(bez nazwy)',
     pelna: (c.Pe_x0142_nanazwa || '').trim(),
-    status: c.Status || '', status1: c.Status1 || '', ac: [].concat(c.Bran_x017c_a || []).includes('Academic'), creator: c.Creator || '',
+    status: c.Status || '', status1: c.Status1 || '', ac: [].concat(c.Bran_x017c_a || []).includes('Academic'), branza: [].concat(c.Bran_x017c_a || []).filter(b => b !== 'Academic').join(', '), creator: c.Creator || '',
     tecsh: num(c.TECSh) || 0, presh: num(c.PreSalesh) || 0, suppDay: num(c.SupportDay) || 0, wartTECS: num(c.WartoscTECS) || 0, marza: num(c.MarzaTECS) || 0,
     szkA: num(c.SzkoleniaGratis) || 0, szkB: num(c.SzkolenieGratis) || 0, opiekun: uname(c.Utworzoneprzez_x002f_OpiekunLookupId) || c.Creator || '',
     numerAnsys: c.NumerAnsys || '', nip: (c.VAT || '').trim(), ulica: (c.Ulica || '').trim(), miasto: (c.Miasto || '').trim(), kod: (c.Kodpocztowy || '').trim(),
@@ -361,11 +371,11 @@ const ST = { mod: 'dashboard', tab: 'todo', sort: {}, g: { owner: '', comp: '', 
   sv: { typ: '', who: 'all', f: '', op: '', od: new Date(TODAY.getFullYear(), 0, 1), do: new Date(TODAY.getFullYear(), 11, 31), del: null },
   svr: { tab: 'obc', status: 'all', typ: 'all', op: '', f: '', zlec: '', od: new Date(TODAY.getFullYear(), 0, 1), do: new Date(TODAY.getFullYear(), 11, 31) },
   svi: { od: new Date(TODAY.getFullYear(), 0, 1), do: TODAY, typ: 'all', inz: '', sort: 'Godz', grupa: '', byli: false },
-  svt: { rok: TODAY.getFullYear(), grupa: '', byli: false }, pact: { dni: 90 } };
+  svt: { rok: TODAY.getFullYear(), grupa: '', byli: false }, pact: { dni: 90 }, mkl: { who: 'me' } };
 try { const s = JSON.parse(localStorage.getItem('mescocrm') || '{}'); if (s.g) Object.assign(ST.g, s.g); if (s.pact) Object.assign(ST.pact, s.pact); } catch (e) {}
 const save = () => { try { localStorage.setItem('mescocrm', JSON.stringify({ g: ST.g, pact: ST.pact })); } catch (e) {} };
 const MODS = {
-  dashboard: { name: 'Dashboard', icon: 'DASHBOARD', tabs: [['todo','To-Do','clock'],['plan','Plan na tydzień','KALENDARZ'],['zespol','Zespół','users'],['pdemo','Kody demo — moi klienci','DEMO'],['spotk','Bez spotkań 12 mies.','users'],['akt','Aktywności','activity'],['sprz','Raport sprzedaży','OPPSY'],['godz','Godziny TECS / PreSales','bars'],['firmy','Bilans firm','FIRMY']] },
+  dashboard: { name: 'Dashboard', icon: 'DASHBOARD', tabs: [['todo','To-Do','clock'],['plan','Plan na tydzień','KALENDARZ'],['mklienci','Moi klienci','FIRMY'],['zespol','Zespół','users'],['pdemo','Kody demo — moi klienci','DEMO'],['spotk','Bez spotkań 12 mies.','users'],['akt','Aktywności','activity'],['sprz','Raport sprzedaży','OPPSY'],['godz','Godziny TECS / PreSales','bars'],['firmy','Bilans firm','FIRMY']] },
   tecs: { name: 'TECS — odnowienia', icon: 'TECSY', g: true, tabs: [['przeglad','Przegląd','DASHBOARD'],['otwarte','Do zamknięcia','clock'],['zamkniete','Zamknięte','check'],['ceny','Kontrola cen','euro'],['tp','TP','tag'],['bez-oferty','Bez oferty','alert'],['bez-notatek','Bez notatek','note']] },
   oppsy: { name: 'Szanse sprzedaży', icon: 'OPPSY', g: true, tabs: [['s-przeglad','Przegląd','DASHBOARD'],['s-otwarte','W toku','clock'],['s-zamkniete','Wygrane / przegrane','check'],['s-alerty','Alerty','alert']] },
   firmy: { name: 'Firmy', icon: 'FIRMY', g: true, noQ: true, tabs: [['lista','Lista firm','FIRMY'],['klienci','Wykorzystanie TECS','SUPPORTY']] },
@@ -996,6 +1006,84 @@ AFTER.spotk = () => {
   $('#spWho').onchange = e => { ST.sp.who = e.target.value; render(); };
   document.querySelectorAll('[data-spn]').forEach(b => b.onclick = () => { const c = DB.comp.find(x => x.id === +b.dataset.spn);
     noteModal({ firma: c.name, guid: c.guid, osoba: '', tel: '', contact: '', etap: '', etapP: '', opps: '', oppName: '', raw: { IdentyfikatorCompanies: c.guidRaw || '', Opps_ID: '' } }); });
+};
+/* --- Moi klienci + prasówka --- */
+const isWysylka = n => /wysy[łl]k/i.test(n.rodzaj || '');
+function aktywniKlienciList(who) {
+  const od12 = addDays(TODAY, -365);
+  const byG = {}, byN = {}; DB.notes.forEach(n => { if (n.guid) (byG[n.guid] = byG[n.guid] || []).push(n); else if (n.firma) (byN[lc(n.firma)] = byN[lc(n.firma)] || []).push(n); });
+  const base = DB.comp.filter(c => ['Klient','GSS','Bez TECS'].includes(c.status1) && c.name !== 'MESco' && (!who || c.opiekun === who));
+  return base.map(c => {
+    const tecs12 = DB.tecs.filter(o => o.compGuid === c.guid && !o.tp && ['Zamówione','Wystawiona faktura'].includes(o.stage) && o.start && o.start >= od12);
+    const tecsVal = sum(tecs12, o => o.value), tecsEnd = tecs12.length ? new Date(Math.max(...tecs12.map(o => +o.end))) : null;
+    const nbWon = DB.sales.filter(o => o.compGuid === c.guid && o.grp === 'won' && ['New Business','New Logo'].includes(o.rodz) && o.closedWin && o.closedWin >= od12);
+    const nbWonVal = sum(nbWon, o => o.eur);
+    const nbOpen = DB.sales.filter(o => o.compGuid === c.guid && o.grp === 'open' && ['New Business','New Logo'].includes(o.rodz));
+    const nbOpenVal = sum(nbOpen, o => o.eur);
+    const ns = (byG[c.guid] || []).concat(byN[lc(c.name)] || []).filter(n => n.data).sort((a, b) => b.data - a.data);
+    return { c, tecsVal, tecsEnd, nbWon, nbWonVal, nbOpen, nbOpenVal, lastInd: ns.find(n => !isWysylka(n)) || null, lastMass: ns.find(isWysylka) || null };
+  }).filter(x => x.tecsVal > 0 || x.nbWonVal > 0).sort((a, b) => (b.tecsVal + b.nbWonVal) - (a.tecsVal + a.nbWonVal));
+}
+// prasówka: plik zewnętrzny (Panel/prasowka.json), zbierany przez osobnego agenta — ta apka go tylko czyta
+let PRASOWKA = null, prasowkaState = 'idle', lastKlienciGen = null;
+function loadPrasowka() {
+  if (prasowkaState !== 'idle') return;
+  prasowkaState = 'loading';
+  getGraphFile('Panel/prasowka.json').then(j => {
+    if (j == null) { prasowkaState = 'missing'; } else { PRASOWKA = {}; Object.keys(j).forEach(k => PRASOWKA[lc(k)] = j[k]); prasowkaState = 'loaded'; }
+    render();
+  }).catch(() => { prasowkaState = 'missing'; render(); });
+}
+VIEWS.mklienci = () => {
+  loadPrasowka();
+  const S = ST.mkl, who = S.who === 'me' ? ME.name : S.who;
+  const L = aktywniKlienciList(who);
+  const owners = [...new Set(DB.comp.map(c => c.opiekun).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
+  const contactCell = x => {
+    const d = x.lastInd ? x.lastInd.data : null, days = d ? Math.round((TODAY - d) / 864e5) : null;
+    const color = d == null ? 'c-red' : days <= 30 ? 'c-ok' : days <= 90 ? 'c-amb' : 'c-red';
+    const chip = `<span class="chip ${color}">${d ? `${dpl(d)} · ${days} dni temu` : 'brak'}</span>`;
+    const detail = x.lastInd ? `<div style="font-size:11px;color:#9CA3AF">${esc(x.lastInd.rodzaj || '')}${x.lastInd.creator ? ' · ' + esc(x.lastInd.creator) : ''}${x.lastInd.osoba ? ' → ' + esc(x.lastInd.osoba) : ''}${x.lastInd.text ? '<br>' + esc(x.lastInd.text.slice(0, 140)) : ''}</div>`
+      : `<div style="font-size:11px;color:#9CA3AF">W CRM nie ma żadnej indywidualnej notatki – tylko wysyłki</div>`;
+    const mass = x.lastMass ? `<div style="font-size:11px;color:#9CA3AF">Ostatnia wysyłka: ${dpl(x.lastMass.data)} (${esc((x.lastMass.text || '').slice(0, 50))})</div>` : '';
+    return chip + detail + mass;
+  };
+  const prasowkaCell = x => {
+    if (prasowkaState === 'idle' || prasowkaState === 'loading') return '<span style="color:#9CA3AF">Wczytywanie…</span>';
+    if (prasowkaState === 'missing') return '<span style="color:#9CA3AF">Prasówka jeszcze nie zebrana.</span>';
+    const p = PRASOWKA[x.c.guid];
+    if (!p) return '<span style="color:#9CA3AF">Brak świeżych informacji w publicznych źródłach.</span>';
+    const news = (p.newsy || []).map(n => `<div style="margin-bottom:4px"><span style="color:#9CA3AF">${esc(n.data || '')}${n.zrodlo ? ' · ' + esc(n.zrodlo) : ''}</span>${n.data && n.data < '2026-01-01' ? ' <span class="chip c-mut">starsza informacja</span>' : ''}<br>${n.link ? `<a class="lnk" href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.tytul || '(bez tytułu)')}</a>` : esc(n.tytul || '')}${n.streszczenie ? `<div style="font-size:11px;color:#6B7280">${esc(n.streszczenie)}</div>` : ''}</div>`).join('');
+    const rek = (p.rekrutacje || []).length ? `<div style="font-size:11px"><b>Rekrutacje:</b> ${p.rekrutacje.map(esc).join('; ')}</div>` : '';
+    const watek = p.watekDoRozmowy ? `<div style="font-size:11px;color:#5B6CDB"><b>Wątek do rozmowy:</b> ${esc(p.watekDoRozmowy)}</div>` : '';
+    return (news || rek || watek) ? news + rek + watek : '<span style="color:#9CA3AF">Brak świeżych informacji w publicznych źródłach.</span>';
+  };
+  const cols = [
+    { h: 'Klient', v: x => x.c.name, f: x => `${compLink(x.c.name, x.c.guid)}<div style="font-size:11px;color:#9CA3AF">${[x.c.miasto, x.c.branza, x.c.status1 !== 'Klient' ? x.c.status1 : ''].filter(Boolean).join(' · ')}</div>` },
+    { h: 'TECS 12 mies.', key: 'tecsVal', num: 1, f: x => x.tecsVal ? `<b>${eur(x.tecsVal)}</b><div style="font-size:11px;color:#9CA3AF">${x.tecsEnd >= TODAY ? 'do ' + dpl(x.tecsEnd) : `<span style="color:#DC2626">skończył się ${dpl(x.tecsEnd)}</span>`}</div>` : '<span style="color:#9CA3AF">—</span>' },
+    { h: 'NB wygrane 12 mies.', key: 'nbWonVal', num: 1, f: x => `${x.nbWonVal ? `<b>${eur(x.nbWonVal)}</b>` : '<span style="color:#9CA3AF">—</span>'}${x.nbWon.length || x.nbOpen.length ? `<div style="font-size:11px;color:#9CA3AF">${x.nbWon.length} szans${x.nbOpen.length ? ' · otwarte ' + eur(x.nbOpenVal) : ''}</div>` : ''}` },
+    { h: 'Ostatni kontakt', v: x => x.lastInd ? x.lastInd.data : new Date(0), f: contactCell },
+    { h: 'Prasówka', f: prasowkaCell },
+  ];
+  return `<div class="card panel">${ptitle('FIRMY', '#0D9488', '#E0F5F3', 'Moi klienci', `Aktywni klienci (TECS zamówiony lub NB wygrane w ostatnich 12 mies.) · ${L.length} firm`,
+    `<select id="mklWho"><option value="me" ${S.who === 'me' ? 'selected' : ''}>Moi klienci (${esc(ME.name)})</option><option value="" ${S.who === '' ? 'selected' : ''}>Wszyscy</option>${owners.filter(o => o !== ME.name).map(o => `<option ${S.who === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
+     ${ME.staff ? `<button class="btn" id="mklGen" title="Zapisuje pełną listę aktywnych klientów firmy do Panel/klienci.json — wejście dla osobnego zbierania prasówki">${svg('refresh')} Odśwież listę klientów (do prasówki)</button>` : ''}
+     ${lastKlienciGen ? `<span style="font-size:11px;color:#9CA3AF">zapisano ${lastKlienciGen.toLocaleTimeString('pl-PL')}</span>` : ''}`)}
+    <div class="kpis" style="grid-template-columns:repeat(3,1fr)">${kpi('Aktywni klienci', L.length)}${kpi('TECS 12 mies.', eur(sum(L, x => x.tecsVal)))}${kpi('NB wygrane 12 mies.', eur(sum(L, x => x.nbWonVal)))}</div>
+    ${table('mkl', cols, L, { k: 3, asc: true }, { empty: 'Brak aktywnych klientów dla wybranego filtra' })}
+    <div class="desc" style="margin-top:8px">„Ostatni kontakt” pomija masowe wysyłki (MESsenger, mailingi do wielu firm tego samego dnia) — pokazane osobno jako „Ostatnia wysyłka”. Kolor: zielony do 30 dni, żółty do 90, czerwony powyżej 90 dni albo brak kontaktu. „Wątek do rozmowy” to sugestia, nie informacja ze źródła.</div></div>`;
+};
+AFTER.mklienci = () => {
+  $('#mklWho').onchange = e => { ST.mkl.who = e.target.value; render(); };
+  const btn = $('#mklGen'); if (btn) btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = 'Zapisywanie…';
+    try {
+      const clients = aktywniKlienciList(null).map(x => ({ guid: x.c.guid, nazwa: x.c.name, opiekun: x.c.opiekun, miasto: x.c.miasto, branza: x.c.branza }));
+      await putGraphFile('Panel/klienci.json', { generatedAt: new Date().toISOString(), generatedBy: ME.name, clients });
+      lastKlienciGen = new Date(); toast(`Zapisano listę klientów do prasówki (${clients.length})`);
+    } catch (e) { toast('Nie udało się zapisać: ' + e.message); }
+    render();
+  };
 };
 /* --- modal notatki po follow-upie --- */
 function noteModal(src) {
