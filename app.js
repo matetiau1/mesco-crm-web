@@ -1198,7 +1198,8 @@ VIEWS.sprz = () => {
     const L = base.filter(o => (!R.h || o.creator === R.h) && (!R.f || o.comp === R.f) && (!R.r || o.rodz === R.r) && (!R.t || o.typ === R.t) && (!R.s || o.status1 === R.s));
     const cols = [{ h: 'Firma', key: 'comp', f: o => `${saleLink(o)} <b>${esc(o.comp)}</b>` }, { h: 'Rodzaj', key: 'rodz' }, { h: 'Typ', key: 'typ' }, { h: 'Wartość', key: 'eur', num: 1, f: o => `<b>${eur(o.eur)}</b>` }, { h: 'Marża MESco', key: 'marza', num: 1, f: o => `<span style="color:#5B6CDB">${eur(o.marza)}</span>` },
       { h: 'Premia Q', key: 'premQ', num: 1, f: o => eur(o.premQ) }, { h: 'Premia R', key: 'premR', num: 1, f: o => eur(o.premR) }, { h: 'Zamknięcie', key: 'closedWin', f: o => dpl(o.closedWin) },
-      { h: 'Status', key: 'status1', f: o => `<b style="color:${o.status1 === 'Zamknięty wygrany' ? '#16A34A' : o.status1 === 'Zamknięty przegrany' ? '#DC2626' : '#5B6CDB'}">${esc(o.status1)}</b>` }, { h: 'Handlowiec', key: 'creator' }];
+      { h: 'Status', key: 'status1', f: o => `<b style="color:${o.status1 === 'Zamknięty wygrany' ? '#16A34A' : o.status1 === 'Zamknięty przegrany' ? '#DC2626' : '#5B6CDB'}">${esc(o.status1)}</b>` }, { h: 'Handlowiec', key: 'creator' },
+      { h: '', v: () => 0, f: o => `<button class="btn" data-ts="${o.id}" title="Oś czasu szansy">${svg('clock')}</button>` }];
     return `<div class="card panel">${head}<div class="filters" style="border:0;padding:0;margin-bottom:10px">${sel('rH', 'Handlowiec', uniq(base, o => o.creator), R.h)}${sel('rF', 'Firma', uniq(base, o => o.comp), R.f)}${sel('rR', 'Rodzaj biznesu', uniq(base, o => o.rodz), R.r)}${sel('rT', 'Typ biznesu', uniq(base, o => o.typ), R.t)}${sel('rS', 'Status', uniq(base, o => o.status1), R.s)}</div>
       <div class="kpis" style="grid-template-columns:repeat(5,1fr)">${kpi('Liczba szans', L.length)}${kpi('Wartość', `<span style="color:#16A34A">${eur(sum(L, o => o.eur))}</span>`)}${kpi('Marża MESco', `<span style="color:#5B6CDB">${eur(sum(L, o => o.marza))}</span>`)}${kpi('Do premii Q', `<span style="color:#D97706">${eur(sum(L, o => o.premQ))}</span>`)}${kpi('Do premii R', `<span style="color:#7C3AED">${eur(sum(L, o => o.premR))}</span>`)}</div>
       ${table('rsz', cols, L, { k: 7, asc: !R.desc })}</div>`;
@@ -1228,7 +1229,27 @@ AFTER.sprz = () => {
   document.querySelectorAll('[data-rq]').forEach(b => b.onclick = () => { const q = +b.dataset.rq; if (!q) { R.od = R.do = null; } else [R.od, R.do] = qBounds(fyBase(), q); render(); });
   if ($('#rSort')) $('#rSort').onclick = () => { R.desc = !R.desc; delete ST.sort.rsz; delete ST.sort.rte; render(); };
   document.querySelectorAll('#rTP button').forEach(b => b.onclick = () => { R.onlyTP = b.dataset.v === '1'; render(); });
+  document.querySelectorAll('[data-ts]').forEach(b => b.onclick = () => oppTimelineModal(+b.dataset.ts));
 };
+/* --- Oś czasu szansy (otwarcie → zamknięcie, ścieżka etapów z notatek, interakcje) --- */
+function oppTimelineModal(id) {
+  const x = DB.sales.find(o => o.id === id); if (!x) return;
+  const notes = DB.notes.filter(n => n.opps === x.guid).sort((a, b) => (a.data || 0) - (b.data || 0));
+  const open = x.openD, stop = x.closedWin || null, end = stop || TODAY;
+  const days = open ? Math.round((end - open) / 864e5) : null;
+  const path = []; notes.forEach(n => { if (n.etap && (!path.length || path[path.length - 1].etap !== n.etap)) path.push({ etap: n.etap, data: n.data }); });
+  const counts = {}; notes.forEach(n => { const k = n.rodzaj || 'inne'; counts[k] = (counts[k] || 0) + 1; });
+  const countsArr = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const { close } = openModal(`${mHead('clock', '#16A34A', '#E6F6EE', 'Oś czasu szansy', esc(x.comp + ' — ' + x.name))}
+    <div class="kpis" style="grid-template-columns:repeat(3,1fr)">${kpi('Otwarcie', open ? dpl(open) : '—')}${kpi(stop ? 'Zamknięcie' : 'Otwarta od', stop ? dpl(stop) : (open ? Math.round((TODAY - open) / 864e5) + ' dni temu' : '—'))}${kpi('Czas cyklu', days != null ? days + ' dni' : '—')}</div>
+    <div style="margin:14px 0"><div style="font-weight:600;font-size:12.5px;margin-bottom:6px">Ścieżka etapów (wg notatek)</div>
+      ${path.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${path.map((p, i) => `${i ? '<span style="color:#9CA3AF">→</span>' : ''}<span class="chip c-br" title="${dpl(p.data)}">${esc(p.etap)}</span>`).join('')}</div>` : '<div class="empty">Brak zapisanych etapów w notatkach</div>'}
+      <div class="desc" style="margin-top:6px">Przybliżona ścieżka na podstawie pola „Etap” w notatkach — nie jest to pełny log zmian etapu.</div></div>
+    <div style="margin-bottom:14px"><div style="font-weight:600;font-size:12.5px;margin-bottom:6px">Interakcje (${notes.length})</div>
+      ${countsArr.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px">${countsArr.map(([r, n]) => `<span class="chip c-mut">${esc(r)}: <b>${n}</b></span>`).join('')}</div>` : '<div class="empty">Brak notatek</div>'}</div>
+    <div class="mfoot"><a class="btn" id="tlGoto" href="#oppsy/opp/${x.id}">${svg('ext')} Otwórz pełną kartę szansy</a><span style="flex:1"></span><button class="btn pri" data-close style="height:36px;padding:0 20px">Zamknij</button></div>`, 560);
+  $('#tlGoto').onclick = close;
+}
 /* --- Godziny --- */
 VIEWS.godz = () => {
   const H = ST.hg, base = DB.comp;
