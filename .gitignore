@@ -2,8 +2,7 @@
 _powerapps/
 CRMWebEkrany/
 .DS_Store
-README.md
-CLAUDE.md
+*.md
 tools/prasowka/.venv/
 tools/prasowka/.token_cache.json
 tools/prasowka/*.json
